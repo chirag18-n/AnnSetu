@@ -36,6 +36,14 @@ import 'leaflet/dist/leaflet.css';
 
 Also ensure the map container has a non-zero height (the component's `height` prop handles this; default `520px`).
 
+## Contract alignment (read from `origin/feature/core-app:AGENT_INTEGRATION.md`)
+
+- Confirmed routes: Donate Food `/donor/create`, Find/Browse NGO donations `/ngo/available`, Become a Volunteer `/volunteer/available`, Explore Map/Community Zones `/community` (`/community` is public read).
+- Role-protected actions must be handled by the main app's auth/navigation logic (AskRobin only emits callbacks; it never performs actions).
+- Location endpoints: `GET /api/locations/ngos` (`{ngos}`), `GET /api/locations/communities` (`{communityAreas}`), `GET /api/locations/nearby?lng=&lat=&maxDistanceKm=&type=` (`{ngos, communityAreas, donorPickups}`), `GET /api/donations/:id/suggested-destinations` (protected).
+- Backend coordinates are GeoJSON `[longitude, latitude]`. Components convert to Leaflet `[latitude, longitude]`.
+- Do not auto-display demo data when real API responses are empty. Pass real API arrays; use demo data only for explicit local preview.
+
 ## 1) AskRobin chatbot
 
 ### Import
@@ -63,25 +71,24 @@ export default function App() {
 | `initialOpen` | boolean | `false` | Opens chat on mount |
 | `className` | string | `""` | Extra classes for floating container |
 
-### Configurable navigation callback (no hardcoded routes)
+### Configurable navigation callback (use Agent 1 routes)
 ```jsx
 import { useNavigate } from 'react-router-dom';
 import AskRobin from './components/AskRobin';
 
-function AppShell() {
+function AskRobinShell() {
   const navigate = useNavigate();
   return (
     <AskRobin
       onAction={(action) => {
-        const to = action.route || action.href;
-        if (to) navigate(to);
-        // action.action can be: 'donate' | 'ngos' | 'volunteer' | 'map' (for custom handling)
+        const target = action?.route || action?.href;
+        if (target) navigate(target); // main app/ProtectedRoute handles auth/role guards
       }}
       quickActions={[
-        { label: 'Donate Food', value: 'How can I donate food?', action: 'donate', route: '/dashboard/donor' },
-        { label: 'Find NGOs', value: 'How can NGOs claim food?', action: 'ngos', route: '/map' },
-        { label: 'Become a Volunteer', value: 'How can I volunteer?', action: 'volunteer', route: '/auth?mode=register' },
-        { label: 'Explore Map', value: 'How does the map work?', action: 'map', route: '/map' },
+        { label: 'Donate Food', value: 'How can I donate surplus food?', action: 'donate', route: '/donor/create' },
+        { label: 'Browse Donations', value: 'How do NGOs claim donations?', action: 'ngos', route: '/ngo/available' },
+        { label: 'Volunteer Tasks', value: 'How do volunteers pick up food?', action: 'volunteer', route: '/volunteer/available' },
+        { label: 'Community Zones', value: 'How does community distribution work?', action: 'map', route: '/community' },
       ]}
     />
   );
@@ -172,7 +179,7 @@ Component accepts common field aliases. Preferred shapes:
 - `CommunityMap` auto-converts using `toLatLng()` (exported) and also accepts `{lat,lng}` objects and GeoJSON `Point` objects.
 - Invalid coordinates are skipped safely (no crash).
 
-### Backend integration example
+### Backend integration example (Agent 1 contract)
 ```jsx
 import { useEffect, useState } from 'react';
 import CommunityMap from './components/CommunityMap';
@@ -185,26 +192,17 @@ export default function LiveMapPage() {
     let mounted = true;
     async function load() {
       try {
-        // Replace with real endpoints when available:
-        const [ngosRes, areasRes, donationsRes] = await Promise.all([
-          api.get('/ngos/public'),
-          api.get('/community-areas'),
-          api.get('/donations/public-pickups'), // public pickup points only
-        ]);
+        // Contract endpoints:
+        // GET /api/locations/nearby?lng=77.209&lat=28.6139&maxDistanceKm=30&type=all
+        // returns { ngos, communityAreas, donorPickups } (GeoJSON [lng,lat])
+        const res = await api.get('/locations/nearby?lng=77.209&lat=28.6139&maxDistanceKm=30&type=all');
         if (!mounted) return;
         setState({
           loading: false,
           error: null,
-          ngos: ngosRes.data || [],
-          communities: areasRes.data || [],
-          donations: (donationsRes.data || []).map((d) => ({
-            id: d._id,
-            donorName: d.donorName,
-            foodName: d.foodName,
-            quantity: `${d.mealPackets} meal packets`,
-            pickupLocation: d.pickupLocation?.address,
-            coordinates: d.pickupLocation?.coordinates, // GeoJSON [lng,lat]
-          })),
+          ngos: res.data?.ngos || [],
+          communities: res.data?.communityAreas || [],
+          donations: res.data?.donorPickups || [],
         });
       } catch (e) {
         if (!mounted) return;
@@ -215,7 +213,8 @@ export default function LiveMapPage() {
     return () => { mounted = false; };
   }, []);
 
-  return <CommunityMap {...state} center={[28.6139, 77.209]} zoom={11} />;
+  // When real API returns an empty array, show empty state (do NOT auto-inject demo data).
+  return <CommunityMap {...state} center={[28.6139, 77.209]} zoom={11} height="480px" />;
 }
 ```
 
