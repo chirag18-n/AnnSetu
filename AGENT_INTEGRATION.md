@@ -1,6 +1,6 @@
 # AnnSetu Agent Integration Contract (`AGENT_INTEGRATION.md`)
 
-This contract defines the integration interface between **Agent 1** (core backend, auth, workflows, dashboards) on branch `feature/core-app` and **OpenCode** (`AskRobin.jsx`, `CommunityMap.jsx`, `mapDemoData.js`).
+This contract defines the exact integration interface between **Agent 1** (core backend, auth, workflows, dashboards) on branch `feature/core-app` and **OpenCode** (`AskRobin.jsx`, `CommunityMap.jsx`, `mapDemoData.js`).
 
 > OpenCode's independent modules (`client/src/components/AskRobin.jsx`, `client/src/components/CommunityMap.jsx`, `client/src/components/mapDemoData.js`, and `OPENCODE_INTEGRATION.md`) remain unmodified. No duplicate map or chatbot components exist in the core application.
 
@@ -76,7 +76,7 @@ Verified from `client/package.json` and `client/node_modules`:
 
 ---
 
-## 3. Frontend Route Names
+## 3. Route Names
 
 | Route | Component | Auth / Role Guard |
 |---|---|---|
@@ -99,59 +99,54 @@ Verified from `client/package.json` and `client/node_modules`:
 
 ---
 
-## 4. Location API Response Formats
+## 4. Location & Community API Formats
 
-All GeoJSON coordinates in MongoDB and API responses follow `[longitude, latitude]` order (`2dsphere` indexed).
+All MongoDB GeoJSON coordinates are stored and returned in **`[longitude, latitude]`** order (`2dsphere` indexed).
 
-### `GET /api/locations/ngos` (Public)
-Query params: `?city=New+Delhi&verifiedOnly=true`
+### A) `GET /api/locations/ngos` (Public — no personal phone numbers exposed)
 ```json
 {
   "ngos": [
     {
       "id": "67...",
       "_id": "67...",
-      "name": "Asha Annadaan Foundation",
-      "organizationName": "Asha Annadaan Foundation",
-      "address": "42B Karol Bagh Institutional Area",
-      "city": "New Delhi",
-      "contact": "+91 98182 33091",
-      "verificationStatus": "verified",
-      "coordinates": [77.1902, 28.6518],
-      "geoJson": { "type": "Point", "coordinates": [77.1902, 28.6518] }
+      "name": "Bhopal Annakshetra Trust (Demo)",
+      "organizationName": "Bhopal Annakshetra Trust (Demo)",
+      "address": "Sector E-4, Arera Colony",
+      "city": "Bhopal",
+      "verificationStatus": "pending",
+      "coordinates": [77.4312, 23.2156],
+      "geoJson": { "type": "Point", "coordinates": [77.4312, 23.2156] }
     }
   ]
 }
 ```
 
-### `GET /api/locations/communities` (Public)
-Query params: `?city=New+Delhi&lat=28.6139&lng=77.209`
+### B) `GET /api/locations/communities` (Public — no personal phone numbers exposed)
 ```json
 {
   "communityAreas": [
     {
       "id": "67...",
       "_id": "67...",
-      "name": "Yamuna Pushta Night Shelter & Basti",
-      "locality": "Near Kashmere Gate ISBT Ring Road, New Delhi",
-      "city": "New Delhi",
-      "address": "Near Kashmere Gate ISBT Ring Road",
-      "landmark": "Opposite Yamuna Ghat Gate 3",
-      "estimatedBeneficiaries": 220,
+      "name": "Habibganj Railway Station East Concourse (Illustrative)",
+      "locality": "Rani Kamalapati Station East Approach Road, Bhopal, Bhopal",
+      "city": "Bhopal",
+      "address": "Rani Kamalapati Station East Approach Road, Bhopal",
+      "landmark": "Public Passenger Concourse Gate 2",
+      "estimatedBeneficiaries": 210,
       "priorityLevel": "high",
       "preferredFoodTypes": ["cooked_meals", "packaged_food"],
-      "localPointOfContact": { "name": "Ramesh Pradhan", "phone": "+91 98711 20304" },
-      "totalMealsReceived": 480,
-      "coordinates": [77.2314, 28.6675],
-      "geoJson": { "type": "Point", "coordinates": [77.2314, 28.6675] },
-      "distanceKm": 6.12
+      "totalMealsReceived": 210,
+      "coordinates": [77.4389, 23.2295],
+      "geoJson": { "type": "Point", "coordinates": [77.4389, 23.2295] }
     }
   ]
 }
 ```
 
-### `GET /api/locations/nearby` (Public)
-Query params: `?lng=77.209&lat=28.6139&maxDistanceKm=25&type=all` (`type`: `all | ngos | communities | donations`)
+### C) `GET /api/locations/nearby` (Public — commercial/event pickup points only)
+Query: `?lng=77.4126&lat=23.2599&maxDistanceKm=25&type=all`
 ```json
 {
   "ngos": [ "...ngo objects with distanceKm..." ],
@@ -159,50 +154,61 @@ Query params: `?lng=77.209&lat=28.6139&maxDistanceKm=25&type=all` (`type`: `all 
   "donorPickups": [
     {
       "id": "67...",
-      "donorName": "Saffron Courtyard Hotel & Banquets",
-      "foodName": "Vegetable Biryani & Dal Tadka Trays",
-      "quantity": "120 meal packets",
-      "pickupLocation": "14 Janpath Road, Connaught Place, New Delhi",
-      "coordinates": [77.2195, 28.6289],
-      "distanceKm": 1.96
+      "donorName": "Bhopal Heritage Spice Hotel (Demo)",
+      "foodName": "Dal Bafla, Kadhi & Steamed Rice Trays (Demo)",
+      "quantity": "85 meal packets",
+      "pickupLocation": "Plot 14, MP Nagar Zone II, Bhopal",
+      "coordinates": [77.4344, 23.2332],
+      "distanceKm": 3.71
     }
   ]
 }
 ```
-> Privacy rule: `donorPickups` excludes `local_individual` residential locations so private home addresses are never exposed publicly.
+> Privacy guarantee: `donorPickups` excludes `local_individual` donors and omits private phone/email fields.
 
-### `GET /api/donations/:id/suggested-destinations` (Protected)
-Requires `Authorization: Bearer <token>`. Returns ranked non-declining NGOs and active `CommunityArea`s sorted by Haversine distance (`distanceKm`) from the donation's pickup point.
-
----
-
-## 5. Authentication Requirements
-
-- **Token storage**: `localStorage.getItem('annsetu_token')` (JWT signed with `JWT_SECRET`, attached by `client/src/api/client.js` as `Authorization: Bearer <token>`).
-- **Public endpoints** (no token required): `GET /api/health`, `GET /api/dashboard/stats`, `GET /api/locations/ngos`, `GET /api/locations/communities`, `GET /api/locations/nearby`, `POST /api/auth/login`, `POST /api/auth/register`.
-- **Protected endpoints**: All `/api/donations/*`, `/api/tasks/*`, `POST /api/locations/communities`, `GET /api/auth/me`, `GET /api/auth/users`, `PATCH /api/auth/users/:id/verification`.
-- **Verification**: Uses `verificationStatus` (`pending`, `verified`, `rejected`). No government ID numbers or photographs are collected.
+### D) Authorized Donor Pickup Data (Protected)
+Authenticated NGOs/Coordinators fetch full donation pickup details via:
+- `GET /api/donations?forNgo=true` (available batches)
+- `GET /api/donations/:id/suggested-destinations` (ranked nearby NGOs & CommunityAreas)
+- `POST /api/donations/:id/community-distribution` (Coordinator approves Community Area)
+Authenticated Volunteers fetch assigned pickup coordinates via `GET /api/tasks/available` and `GET /api/tasks/mine`.
 
 ---
 
-## 6. Expected Map Marker Data Structure (`CommunityMap.jsx`)
+## 5. GeoJSON Coordinate Conversion
 
-`CommunityMap` accepts:
-- `ngos`: `{ id, name, address, contact, coordinates: [lng, lat] }` (directly satisfied by `res.data.ngos` from `GET /api/locations/ngos`)
-- `communityAreas`: `{ id, name, locality, landmark, estimatedBeneficiaries, coordinates: [lng, lat] }` (directly satisfied by `res.data.communityAreas` from `GET /api/locations/communities`)
-- `donorPickups`: `{ id, donorName, foodName, quantity, pickupLocation, coordinates: [lng, lat] }` (directly satisfied by `res.data.donorPickups` from `GET /api/locations/nearby`)
+Backend APIs return `[longitude, latitude]` (`GeoJSON Point`). Leaflet expects `[latitude, longitude]`:
+
+```js
+export function toLeafletLatLng(coords) {
+  const arr = Array.isArray(coords) ? coords : coords?.coordinates;
+  if (!Array.isArray(arr) || arr.length < 2) return null;
+  const [lng, lat] = arr.map(Number);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return [lat, lng];
+}
+```
 
 ---
 
-## 7. Recommended Chatbot Navigation Callbacks (`AskRobin.jsx`)
+## 6. Authentication Requirements
 
-Pass React Router's `navigate` into `AskRobin`'s `onNavigate` prop and align `quickActions` with our live route paths:
+- JWT token stored in `localStorage.getItem('annsetu_token')` and attached automatically by `client/src/api/client.js` as `Authorization: Bearer <token>`.
+- Public endpoints: `/api/health`, `/api/dashboard/stats`, `/api/locations/ngos`, `/api/locations/communities`, `/api/locations/nearby`, `/api/auth/login`, `/api/auth/register`.
+- Protected endpoints: `/api/auth/me`, `/api/auth/users*`, `/api/donations*`, `/api/tasks*`, `POST /api/locations/communities`.
+
+---
+
+## 7. Exact Integration Instructions
+
+### A) Mounting `AskRobin` Globally (`client/src/App.jsx`)
+Mount inside `<BrowserRouter>` right below `<Footer />` so `useNavigate()` works across all routes:
 
 ```jsx
 import { useNavigate } from 'react-router-dom';
 import AskRobin from './components/AskRobin';
 
-function AskRobinShell() {
+function AskRobinIntegration() {
   const navigate = useNavigate();
 
   return (
@@ -213,8 +219,8 @@ function AskRobinShell() {
       }}
       quickActions={[
         { label: 'Donate Food', value: 'How can I donate surplus food?', route: '/donor/create' },
-        { label: 'Browse Donations', value: 'How do NGOs claim donations?', route: '/ngo/available' },
-        { label: 'Volunteer Tasks', value: 'How do volunteers pick up food?', route: '/volunteer/available' },
+        { label: 'Available Donations', value: 'How do NGOs claim food?', route: '/ngo/available' },
+        { label: 'Volunteer Tasks', value: 'How can volunteers pick up food?', route: '/volunteer/available' },
         { label: 'Community Zones', value: 'How does community distribution work?', route: '/community' },
       ]}
     />
@@ -222,24 +228,75 @@ function AskRobinShell() {
 }
 ```
 
----
+### B) Mounting `CommunityMap` on `/community` (`client/src/pages/CommunityDistributionPage.jsx`)
+Mount `CommunityMap` in place of `#community-map-integration-slot`, connecting all 3 location feeds with loading, empty, and error handling:
 
-## 8. Integration Instructions for `AskRobin.jsx` and `CommunityMap.jsx`
+```jsx
+import { useEffect, useState } from 'react';
+import CommunityMap from '../components/CommunityMap';
+import { api, getApiErrorMessage } from '../api/client';
+import { LoadingSpinner } from '../components/LoadingSpinner';
 
-1. **Mounting `AskRobin.jsx` globally**:
-   - In `client/src/App.jsx`, render `<AskRobinShell />` inside `<BrowserRouter>` right below `<Footer />`.
-2. **Mounting `CommunityMap.jsx` on `CommunityDistributionPage.jsx`**:
-   - Replace or mount above `<div id="community-map-integration-slot" />` inside `client/src/pages/CommunityDistributionPage.jsx`:
-   ```jsx
-   import CommunityMap from '../components/CommunityMap';
-   // Fetch from /api/locations/nearby?lng=77.209&lat=28.6139&maxDistanceKm=30
-   <CommunityMap
-     ngos={nearby.ngos}
-     communityAreas={nearby.communityAreas}
-     donorPickups={nearby.donorPickups}
-     center={[28.6139, 77.209]}
-     zoom={11}
-     height="480px"
-   />
-   ```
-3. **CSS dependency**: `import 'leaflet/dist/leaflet.css';` is already loaded at the top of `client/src/index.css`.
+function CommunityMapConnected() {
+  const [mapState, setMapState] = useState({
+    ngos: [],
+    communityAreas: [],
+    donorPickups: [],
+    loading: true,
+    error: '',
+  });
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get('/locations/nearby?lng=77.4126&lat=23.2599&maxDistanceKm=35&type=all')
+      .then((res) => {
+        if (!active) return;
+        setMapState({
+          ngos: res.data.ngos || [],
+          communityAreas: res.data.communityAreas || [],
+          donorPickups: res.data.donorPickups || [],
+          loading: false,
+          error: '',
+        });
+      })
+      .catch((err) => {
+        if (!active) return;
+        setMapState((prev) => ({
+          ...prev,
+          loading: false,
+          error: getApiErrorMessage(err, 'Unable to load community map locations.'),
+        }));
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (mapState.loading) return <LoadingSpinner label="Loading community map..." />;
+  if (mapState.error) {
+    return (
+      <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-800">
+        {mapState.error}
+      </div>
+    );
+  }
+
+  return (
+    <CommunityMap
+      ngos={mapState.ngos}
+      communityAreas={mapState.communityAreas}
+      donorPickups={mapState.donorPickups}
+      center={[23.2599, 77.4126]}
+      zoom={12}
+      height="480px"
+      emptyMessage="No active NGOs, community zones, or public pickup points found in this area."
+    />
+  );
+}
+```
+
+### C) Loading, Empty & Error States
+- **Loading**: Render `<LoadingSpinner />` while `/api/locations/*` requests are in flight.
+- **Empty**: Pass `emptyMessage` to `CommunityMap` when all three arrays (`ngos`, `communityAreas`, `donorPickups`) are empty.
+- **Error**: Catch Axios errors using `getApiErrorMessage(err)` and show a dismissible alert banner or `useToast().showToast(..., 'error')` instead of silently showing stale demo markers without warning.

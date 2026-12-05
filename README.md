@@ -57,11 +57,12 @@ Food is never automatically redirected without authorized approval, and expired 
 npm --prefix server install
 npm --prefix client install
 
-# 2. Seed sample data (requires MongoDB running locally or MONGO_URI in server/.env)
+# 2. Seed sample data (requires MongoDB Atlas / local MongoDB in server/.env)
 npm run seed
 
-# 3. Run backend & frontend
+# 3. Run backend & frontend (or use dev:memory for explicit temporary in-memory DB)
 npm run dev:server
+# OR: npm run dev:memory
 npm run dev:client
 
 # 4. Run automated workflow tests (uses in-memory MongoDB)
@@ -71,8 +72,10 @@ npm run test:server
 npm run build:client
 ```
 
-### Seeded Demo Accounts (Password: `Password123!`)
-- **Donor:** `donor@annsetu.org`
-- **Partner NGO:** `ngo@annsetu.org`
-- **Volunteer:** `volunteer@annsetu.org`
-- **Coordinator:** `coordinator@annsetu.org`
+See [DEPLOYMENT.md](DEPLOYMENT.md) for MongoDB Atlas, Vercel, Render, and Docker details.
+
+### Seeded Bhopal Demo Accounts (Development Only — Password: `Password123!`)
+- **Donors:** `donor1@annsetu.demo`, `donor2@annsetu.demo`
+- **Partner NGOs:** `ngo1@annsetu.demo`, `ngo2@annsetu.demo`
+- **Volunteers:** `volunteer1@annsetu.demo`, `volunteer2@annsetu.demo`
+- **Coordinator:** `coordinator@annsetu.demo`
