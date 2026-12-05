@@ -6,9 +6,13 @@ function toLatLng(coords) {
   if (Array.isArray(coords) && coords.length >= 2) {
     const [a, b] = coords.map(Number);
     if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
-    if (Math.abs(a) > 90 && Math.abs(b) <= 90) return [b, a]; // [lng,lat]
-    if (Math.abs(a) <= 90 && Math.abs(b) > 90) return [a, b]; // [lat,lng]
-    return [b, a]; // ambiguous -> assume GeoJSON [lng,lat]
+    let latLng;
+    if (Math.abs(a) > 90 && Math.abs(b) <= 90) latLng = [b, a]; // [lng,lat]
+    else if (Math.abs(a) <= 90 && Math.abs(b) > 90) latLng = [a, b]; // [lat,lng]
+    else latLng = [b, a]; // ambiguous -> assume GeoJSON [lng,lat]
+    const [lat, lng] = latLng;
+    if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+    return latLng;
   }
   if (typeof coords === 'object') {
     const lat = Number(coords.lat ?? coords.latitude);
