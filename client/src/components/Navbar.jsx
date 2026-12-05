@@ -1,21 +1,21 @@
 import { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
-import { HandHeart, LogOut, MapPin, Menu, ShieldCheck, X } from 'lucide-react';
+import { Compass, HandHeart, Info, LogOut, Menu, ShieldCheck, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { StatusBadge } from './StatusBadge';
 
 export function getDashboardPath(role) {
   switch (role) {
     case 'donor':
-      return '/dashboard/donor';
+      return '/donor';
     case 'ngo':
-      return '/dashboard/ngo';
+      return '/ngo';
     case 'volunteer':
-      return '/dashboard/volunteer';
+      return '/volunteer';
     case 'coordinator':
-      return '/dashboard/coordinator';
+      return '/community';
     default:
-      return '/auth';
+      return '/login';
   }
 }
 
@@ -53,13 +53,19 @@ export function Navbar() {
         </Link>
 
         <nav className="hidden items-center gap-6 md:flex">
-          <NavLink to="/" className={navLinkClass}>
-            Mission
+          <NavLink to="/" end className={navLinkClass}>
+            Home
           </NavLink>
-          <NavLink to="/map" className={navLinkClass}>
+          <NavLink to="/community" className={navLinkClass}>
             <span className="inline-flex items-center gap-1.5">
-              <MapPin className="h-4 w-4" />
-              Live Map
+              <Compass className="h-4 w-4" />
+              Community Distribution
+            </span>
+          </NavLink>
+          <NavLink to="/about" className={navLinkClass}>
+            <span className="inline-flex items-center gap-1.5">
+              <Info className="h-4 w-4" />
+              About AnnSetu
             </span>
           </NavLink>
           {user && (
@@ -72,9 +78,9 @@ export function Navbar() {
         <div className="hidden items-center gap-3 md:flex">
           {user ? (
             <>
-              <div className="flex items-center gap-2 rounded-xl bg-forest-dark/70 px-3 py-1.5 border border-white/10">
+              <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-forest-dark/70 px-3 py-1.5">
                 <div className="text-right">
-                  <p className="text-xs font-semibold text-white leading-tight">
+                  <p className="text-xs font-semibold leading-tight text-white">
                     {user.organizationName || user.name}
                   </p>
                   <p className="text-[11px] uppercase tracking-wider text-harvest-light">
@@ -95,16 +101,16 @@ export function Navbar() {
           ) : (
             <div className="flex items-center gap-2.5">
               <Link
-                to="/auth?mode=login"
+                to="/login"
                 className="rounded-xl border border-white/25 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/10"
               >
                 Sign In
               </Link>
               <Link
-                to="/auth?mode=register"
+                to="/register"
                 className="rounded-xl bg-harvest px-4 py-2 text-sm font-bold text-forest shadow-sm transition hover:bg-harvest-light"
               >
-                Join AnnSetu
+                Register
               </Link>
             </div>
           )}
@@ -123,11 +129,18 @@ export function Navbar() {
       {mobileOpen && (
         <div className="border-t border-white/10 bg-forest-dark px-4 py-4 md:hidden">
           <div className="flex flex-col gap-3">
-            <NavLink to="/" onClick={() => setMobileOpen(false)} className={navLinkClass}>
-              Mission Overview
+            <NavLink to="/" end onClick={() => setMobileOpen(false)} className={navLinkClass}>
+              Home
             </NavLink>
-            <NavLink to="/map" onClick={() => setMobileOpen(false)} className={navLinkClass}>
-              Live Redistribution Map
+            <NavLink
+              to="/community"
+              onClick={() => setMobileOpen(false)}
+              className={navLinkClass}
+            >
+              Community Distribution
+            </NavLink>
+            <NavLink to="/about" onClick={() => setMobileOpen(false)} className={navLinkClass}>
+              About AnnSetu
             </NavLink>
             {user ? (
               <>
@@ -156,14 +169,14 @@ export function Navbar() {
             ) : (
               <div className="flex gap-2 pt-2">
                 <Link
-                  to="/auth?mode=login"
+                  to="/login"
                   onClick={() => setMobileOpen(false)}
                   className="flex-1 rounded-xl border border-white/25 px-4 py-2 text-center text-sm font-semibold text-white"
                 >
                   Sign In
                 </Link>
                 <Link
-                  to="/auth?mode=register"
+                  to="/register"
                   onClick={() => setMobileOpen(false)}
                   className="flex-1 rounded-xl bg-harvest px-4 py-2 text-center text-sm font-bold text-forest"
                 >

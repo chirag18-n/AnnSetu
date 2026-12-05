@@ -12,19 +12,25 @@ export function Footer() {
           <div>
             <p className="font-display text-lg font-bold text-white">AnnSetu</p>
             <p className="text-xs text-cream/75">
-              No Food Wasted. No One Forgotten. Inspired by community-led zero-waste food action.
+              No Food Wasted. No One Forgotten. Independent community surplus redistribution platform.
             </p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-5 text-xs font-medium text-cream/80">
           <Link to="/" className="hover:text-harvest">
-            Mission
+            Home
           </Link>
-          <Link to="/map" className="hover:text-harvest">
-            Live OpenStreetMap
+          <Link to="/community" className="hover:text-harvest">
+            Community Distribution
           </Link>
-          <Link to="/auth" className="hover:text-harvest">
-            Donor / NGO / Volunteer Portal
+          <Link to="/about" className="hover:text-harvest">
+            About & Food Safety
+          </Link>
+          <Link to="/login" className="hover:text-harvest">
+            Sign In
+          </Link>
+          <Link to="/register" className="hover:text-harvest">
+            Register
           </Link>
         </div>
       </div>
