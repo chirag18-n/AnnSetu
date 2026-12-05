@@ -1,81 +1,78 @@
 # AnnSetu — *No Food Wasted. No One Forgotten.*
 
-AnnSetu is a community-powered surplus food redistribution platform connecting restaurants, hotels, wedding/event organizers, and local individuals with verified NGOs, volunteer runners, and underserved community distribution areas. *(Independent civic-tech project; not officially affiliated with any external organization.)*
+## Project Overview
 
-## 1. Architecture & Core Workflows
+**AnnSetu** is a community-powered surplus food redistribution platform connecting restaurants, hotels, wedding/event organizers, and local individuals with verified NGOs, volunteer runners, and underserved community distribution areas.
 
-- **Frontend:** React 18 + Vite + Tailwind CSS
-- **Backend:** Node.js + Express.js + Mongoose + JWT + bcrypt + Multer (Cloudinary optional with local upload fallback)
-- **Database:** MongoDB (4 collections with `2dsphere` GeoJSON `[lng, lat]` indexes)
+## Problem Statement
 
-### Dual-Route Rescue Model
-1. **NGO Route:** `Donor creates donation` → `NGO claims donation atomically` (creates `PickupTask`) → `Volunteer accepts` → `Collected` → `Delivered`
-2. **Community Route:** `Donor creates donation` → `NGOs unavailable or decline` → `Platform ranks nearby CommunityAreas` → `Authorized Coordinator explicitly approves CommunityArea` (creates `PickupTask`) → `Volunteer accepts` → `Collected` → `Delivered`
+Large quantities of safe, edible food from hospitality venues, weddings, events, and households go to waste every day because matching surplus batches with nearby receivers before spoilage is fragmented. Even when surplus is reported, nearby NGOs may lack cold-storage capacity or transport during off-peak hours, leaving edible meals stranded.
 
-Food is never automatically redirected without authorized approval, and expired food is blocked from claims, routing, and pickup.
+## Solution
 
-## 2. MongoDB Schema Design (4 Collections)
+AnnSetu provides a coordinated dual-route food rescue workflow with strict safety, privacy, and authorization controls:
 
-1. **`Users`**: `role` (`donor` | `ngo` | `volunteer` | `coordinator`), `name`, `organizationName`, `donorType` (`restaurant_hotel` | `wedding_event` | `local_individual`), `email`, `phone`, `address`, `city`, `coordinates` (GeoJSON Point), `passwordHash` (bcrypt), `verificationStatus` (`pending` | `verified` | `rejected` — no raw govt ID numbers/images stored), `stats`.
-2. **`Donations`**: `donor`, `foodName`, `description`, `category`, `quantity`, `unit`, `mealPackets`, `eventType`, `preparationTime`, `expiryTime`, `pickupLocation` (address, landmark, GeoJSON Point), `pickupCity`, `pickupInstructions`, `allergens`, `foodImage`, `routeType`, `status`, `claimedByNgo`, `declinedByNgos`, `suggestedCommunityAreas`, `approvedCommunityArea`, `approvedByCoordinator`, `statusHistory`.
-3. **`PickupTasks`**: `donation`, `routeType`, `destinationType`, `destinationNgo`, `destinationCommunityArea`, `pickupAddress`, `pickupCoordinates`, `dropoffName`, `dropoffAddress`, `dropoffCoordinates`, `distanceKm`, `assignedVolunteer`, `status` (`open` | `accepted` | `collected` | `delivered`), timestamps, `deliveryNotes`, `packetsDelivered`.
-4. **`CommunityAreas`**: `name`, `city`, `address`, `landmark`, `coordinates` (GeoJSON Point), `estimatedBeneficiaries`, `priorityLevel`, `preferredFoodTypes`, `localPointOfContact`, `isActive`, `totalMealsReceived`.
+1. **NGO Route**: `Donor creates donation` → `NGO claims atomically` (preventing duplicate claims and blocking expired food) → `Volunteer accepts pickup` → `Collected` → `Delivered`.
+2. **Community Route**: When suitable NGOs are unavailable or decline, AnnSetu ranks nearby public `CommunityAreas` by geospatial distance and priority, and an **authorized coordinator explicitly approves** the destination before volunteers pick up and deliver. Food is never automatically redirected without authorized approval.
 
-## 3. API Endpoint Plan
+## Core Features
 
-| Endpoint | Method | Role | Description |
-| --- | --- | --- | --- |
-| `/api/health` | GET | Public | API & MongoDB health check |
-| `/api/auth/register` | POST | Public | Role-specific Donor/NGO/Volunteer registration |
-| `/api/auth/login` | POST | Public | JWT + bcrypt login |
-| `/api/auth/me` | GET | Auth | Current user profile |
-| `/api/auth/users` | GET | Coordinator | List users & verification queue |
-| `/api/auth/users/:id/verification` | PATCH | Coordinator | Update `verificationStatus` |
-| `/api/donations` | GET / POST | Auth / Donor | List/filter or create food donation |
-| `/api/donations/mine` | GET | Donor/Coord | Current donor's listings |
-| `/api/donations/my-claims` | GET | NGO/Coord | Current NGO's claimed donations |
-| `/api/donations/:id` | GET | Auth | Single donation + pickup task |
-| `/api/donations/:id/suggested-destinations` | GET | Auth | Ranked nearby NGOs & CommunityAreas |
-| `/api/donations/:id/claim` | PATCH | NGO | Atomic NGO claim (prevents duplicates & expired batches) |
-| `/api/donations/:id/decline` | PATCH | NGO | Decline & suggest CommunityAreas |
-| `/api/donations/:id/assign` | PATCH | NGO/Coord | Assign volunteer to open task |
-| `/api/donations/:id/status` | PATCH | Owner/NGO/Coord | Validate status transitions |
-| `/api/donations/:id/community-distribution` | POST | Coordinator | Authorized Community Route approval |
-| `/api/tasks/available` | GET | Volunteer/Coord | Non-expired open pickup tasks |
-| `/api/tasks/mine` | GET | Volunteer/Coord | Volunteer's assigned/completed tasks |
-| `/api/tasks/:id/accept` | PATCH | Volunteer | Atomic task acceptance |
-| `/api/tasks/:id/status` | PATCH | Volunteer/Coord | `accepted` → `collected` → `delivered` |
-| `/api/locations/ngos` | GET | Public | NGO markers (`[lng, lat]`) |
-| `/api/locations/communities` | GET | Public | Community distribution area markers |
-| `/api/locations/nearby` | GET | Public | GeoJSON `$near` query (`ngos`, `communities`, `donorPickups`) |
-| `/api/dashboard/stats` | GET | Public | Real MongoDB impact statistics |
+- **Role-Based Portals**: Dedicated dashboards and workflows for **Donors**, **NGOs**, **Volunteers**, and **Authorized Coordinators** with JWT + bcrypt authentication.
+- **Privacy-First Verification**: Uses coordinator-reviewed `verificationStatus` (`pending`, `verified`, `rejected`) without collecting government ID numbers or ID photographs.
+- **Food Safety & Expiry Gates**: Captures preparation time, expiry time, quantity/unit, meal packets, pickup instructions, and allergens; blocks expired batches from claims, routing, and pickup.
+- **Interactive Community Map (`CommunityMap.jsx`)**: OpenStreetMap + React Leaflet map on `/community` displaying NGOs, community distribution areas, and public commercial pickup points via GeoJSON `2dsphere` APIs (`/api/locations/ngos`, `/api/locations/communities`, `/api/locations/nearby`).
+- **Ask Robin Assistant (`AskRobin.jsx`)**: Floating rule-based FAQ assistant mounted globally with auth-aware quick-action route navigation.
+- **Dual Database Mode**: Supports **MongoDB Atlas** (`MONGO_URI`) for persistent/production deployments and explicit development-only in-memory MongoDB (`USE_IN_MEMORY_DB=true`) for zero-install local demos.
 
-## 4. Running & Testing
+## Technology Stack
+
+- **Frontend**: React 18, Vite 7, Tailwind CSS 3, React Router 7, React Leaflet, Leaflet, Axios, Lucide React
+- **Backend**: Node.js, Express.js, Mongoose, JWT (`jsonwebtoken`), `bcryptjs`, Multer, Cloudinary (optional), Helmet, CORS
+- **Database**: MongoDB / MongoDB Atlas (`2dsphere` GeoJSON indexes) + `mongodb-memory-server` (dev/test only)
+- **Deployment**: Vercel (frontend), Render (backend), Docker / Docker Compose blueprints
+
+## Local Setup Commands
 
 ```bash
 # 1. Install dependencies
 npm --prefix server install
 npm --prefix client install
 
-# 2. Seed sample data (requires MongoDB Atlas / local MongoDB in server/.env)
+# 2. Option A — Run with MongoDB Atlas (set MONGO_URI in server/.env first)
 npm run seed
-
-# 3. Run backend & frontend (or use dev:memory for explicit temporary in-memory DB)
 npm run dev:server
-# OR: npm run dev:memory
 npm run dev:client
 
-# 4. Run automated workflow tests (uses in-memory MongoDB)
-npm run test:server
+# 2. Option B — Explicit development-only in-memory MongoDB + Bhopal demo data
+npm --prefix server run start:memory
+npm run dev:client
 
-# 5. Build frontend for production
+# 3. Build frontend for production
 npm run build:client
+
+# 4. Run backend test suite
+npm run test:server
 ```
 
-See [DEPLOYMENT.md](DEPLOYMENT.md) for MongoDB Atlas, Vercel, Render, and Docker details.
-
 ### Seeded Bhopal Demo Accounts (Development Only — Password: `Password123!`)
-- **Donors:** `donor1@annsetu.demo`, `donor2@annsetu.demo`
-- **Partner NGOs:** `ngo1@annsetu.demo`, `ngo2@annsetu.demo`
-- **Volunteers:** `volunteer1@annsetu.demo`, `volunteer2@annsetu.demo`
-- **Coordinator:** `coordinator@annsetu.demo`
+- **Donors**: `donor1@annsetu.demo`, `donor2@annsetu.demo`
+- **Partner NGOs**: `ngo1@annsetu.demo`, `ngo2@annsetu.demo`
+- **Volunteers**: `volunteer1@annsetu.demo`, `volunteer2@annsetu.demo`
+- **Coordinator**: `coordinator@annsetu.demo`
+
+## Deployment
+
+- **Cloud Deployment Status**: Prepared for **Render** (`render.yaml`, root `server/`, health check `/api/health`) and **Vercel** (`client/vercel.json`, root `client/`, env `VITE_API_URL`). MongoDB Atlas is configured and seeded; live Render/Vercel URLs require connecting the repository in the Render and Vercel dashboards (`vercel` and `render` CLIs are not installed on this host). See [DEPLOYMENT.md](DEPLOYMENT.md) for exact step-by-step setup instructions.
+
+## Team D
+
+Built with purpose by **Team D** (*Hackathon Project 2026*):
+- **Piyush Gupta**
+- **Toshib Khan**
+- **Chirag Katariya**
+
+## Inspiration & Disclaimer
+
+AnnSetu draws inspiration from **Robin Hood Army** ([https://robinhoodarmy.com/](https://robinhoodarmy.com/)) and its community-led approach to reducing food waste and fighting hunger.
+
+*Disclaimer: AnnSetu is an independent hackathon project and is not officially affiliated with Robin Hood Army.*
