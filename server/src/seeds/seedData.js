@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'url';
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { connectDB, disconnectDB } from '../config/db.js';
 import { env } from '../config/env.js';
@@ -17,6 +18,10 @@ export async function seedDatabase() {
   }
 
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
+  const coordinatorSecret =
+    process.env.DEMO_COORDINATOR_PASSWORD ||
+    (process.env.NODE_ENV === 'test' ? DEMO_PASSWORD : crypto.randomBytes(24).toString('hex'));
+  const coordinatorPasswordHash = await bcrypt.hash(coordinatorSecret, 10);
 
   const demoUserSpecs = [
     {
@@ -105,12 +110,13 @@ export async function seedDatabase() {
     },
   ];
 
-  // Idempotent upsert for demo users
+  // Idempotent upsert for demo users (coordinator uses non-default/env password outside tests)
   const users = [];
   for (const spec of demoUserSpecs) {
+    const hash = spec.role === 'coordinator' ? coordinatorPasswordHash : passwordHash;
     const user = await User.findOneAndUpdate(
       { email: spec.email },
-      { $set: { ...spec, passwordHash } },
+      { $set: { ...spec, passwordHash: hash } },
       { upsert: true, new: true, runValidators: true }
     );
     users.push(user);
