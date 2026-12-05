@@ -43,6 +43,10 @@ function parseAllergens(input) {
   return [];
 }
 
+function isExpired(donation) {
+  return Boolean(donation?.expiryTime && new Date(donation.expiryTime) <= new Date());
+}
+
 export async function createDonation(req, res, next) {
   try {
     const {
@@ -77,6 +81,15 @@ export async function createDonation(req, res, next) {
       });
     }
 
+    const numQuantity = Number(quantity);
+    const numPackets = Number(mealPackets);
+    if (!Number.isFinite(numQuantity) || numQuantity <= 0) {
+      return res.status(400).json({ message: 'Quantity must be greater than zero.' });
+    }
+    if (!Number.isInteger(numPackets) || numPackets < 1) {
+      return res.status(400).json({ message: 'Meal packets must be a positive whole number.' });
+    }
+
     const prepDate = preparationTime ? new Date(preparationTime) : new Date();
     const expDate = expiryTime
       ? new Date(expiryTime)
@@ -88,10 +101,13 @@ export async function createDonation(req, res, next) {
     if (expDate <= prepDate) {
       return res.status(400).json({ message: 'Expiry time must be later than preparation time.' });
     }
+    if (expDate <= new Date()) {
+      return res.status(400).json({ message: 'Expiry time must be in the future.' });
+    }
 
     const coords = resolveCoordinates({
-      lat: lat ?? pickupLocation?.lat,
-      lng: lng ?? pickupLocation?.lng,
+      lat: lat ?? pickupLocation?.lat ?? pickupLocation?.coordinates?.[1],
+      lng: lng ?? pickupLocation?.lng ?? pickupLocation?.coordinates?.[0],
       city: pickupCity,
       address: resolvedAddress,
     });
@@ -107,9 +123,9 @@ export async function createDonation(req, res, next) {
       foodName: foodName.trim(),
       description: description.trim(),
       category: category || 'cooked_meals',
-      quantity: Number(quantity),
+      quantity: numQuantity,
       unit: unit || 'kg',
-      mealPackets: Number(mealPackets),
+      mealPackets: numPackets,
       eventType: eventType || 'restaurant_daily',
       preparationTime: prepDate,
       expiryTime: expDate,
@@ -132,7 +148,7 @@ export async function createDonation(req, res, next) {
           status: 'available',
           actor: req.user._id,
           actorRole: req.user.role,
-          note: `Listed ${mealPackets} meal packets in ${pickupCity.trim()}`,
+          note: `Listed ${numPackets} meal packets in ${pickupCity.trim()}`,
         },
       ],
     });
@@ -154,7 +170,7 @@ export async function createDonation(req, res, next) {
 
 export async function listDonations(req, res, next) {
   try {
-    const { status, city, category, routeType, mine, forNgo } = req.query;
+    const { status, city, category, routeType, forNgo, activeOnly } = req.query;
     const filter = {};
 
     if (status) {
@@ -169,17 +185,13 @@ export async function listDonations(req, res, next) {
     if (routeType) {
       filter.routeType = routeType;
     }
-
-    if (mine === 'true' && req.user) {
-      if (req.user.role === 'donor') {
-        filter.donor = req.user._id;
-      } else if (req.user.role === 'ngo') {
-        filter.claimedByNgo = req.user._id;
-      }
+    if (activeOnly === 'true') {
+      filter.expiryTime = { $gt: new Date() };
     }
 
     if (forNgo === 'true' && req.user?.role === 'ngo') {
       filter.status = 'available';
+      filter.expiryTime = { $gt: new Date() };
       filter['declinedByNgos.ngo'] = { $ne: req.user._id };
     }
 
@@ -189,6 +201,40 @@ export async function listDonations(req, res, next) {
       .populate('approvedCommunityArea', 'name city address landmark estimatedBeneficiaries priorityLevel')
       .populate('suggestedCommunityAreas.area', 'name city address estimatedBeneficiaries priorityLevel coordinates')
       .sort({ createdAt: -1 });
+
+    return res.json({ donations });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function listMyDonations(req, res, next) {
+  try {
+    const filter = req.user.role === 'coordinator' ? {} : { donor: req.user._id };
+    const donations = await Donation.find(filter)
+      .populate('donor', 'name organizationName donorType phone address city verificationStatus')
+      .populate('claimedByNgo', 'organizationName phone address city verificationStatus')
+      .populate('approvedCommunityArea', 'name city address landmark estimatedBeneficiaries priorityLevel')
+      .populate('suggestedCommunityAreas.area', 'name city address estimatedBeneficiaries priorityLevel')
+      .sort({ createdAt: -1 });
+
+    return res.json({ donations });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function listMyClaims(req, res, next) {
+  try {
+    const filter =
+      req.user.role === 'coordinator'
+        ? { claimedByNgo: { $ne: null } }
+        : { claimedByNgo: req.user._id };
+
+    const donations = await Donation.find(filter)
+      .populate('donor', 'name organizationName donorType phone address city verificationStatus')
+      .populate('claimedByNgo', 'organizationName phone address city verificationStatus')
+      .sort({ updatedAt: -1 });
 
     return res.json({ donations });
   } catch (err) {
@@ -221,34 +267,96 @@ export async function getDonationById(req, res, next) {
   }
 }
 
-export async function claimDonation(req, res, next) {
+export async function getSuggestedDestinations(req, res, next) {
   try {
     const donation = await Donation.findById(req.params.id);
     if (!donation) {
       return res.status(404).json({ message: 'Donation not found.' });
     }
 
-    if (!['available', 'ngo_declined'].includes(donation.status)) {
+    const pickupCoords = donation.pickupLocation?.coordinates?.coordinates;
+    const declinedIds = donation.declinedByNgos.map((d) => d.ngo.toString());
+
+    const [ngos, areas] = await Promise.all([
+      User.find({ role: 'ngo', _id: { $nin: declinedIds } }).select(
+        'organizationName address city phone coordinates verificationStatus'
+      ),
+      CommunityArea.find({ isActive: true }),
+    ]);
+
+    const rankedNgos = ngos
+      .map((ngo) => ({
+        ...ngo.toObject(),
+        distanceKm: haversineDistanceKm(pickupCoords, ngo.coordinates?.coordinates) ?? 999,
+      }))
+      .sort((a, b) => a.distanceKm - b.distanceKm);
+
+    const rankedCommunities = areas
+      .map((area) => ({
+        ...area.toObject(),
+        distanceKm: haversineDistanceKm(pickupCoords, area.coordinates?.coordinates) ?? 999,
+      }))
+      .sort((a, b) => a.distanceKm - b.distanceKm);
+
+    return res.json({
+      donationId: donation._id,
+      ngos: rankedNgos,
+      communityAreas: rankedCommunities,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function claimDonation(req, res, next) {
+  try {
+    const existing = await Donation.findById(req.params.id);
+    if (!existing) {
+      return res.status(404).json({ message: 'Donation not found.' });
+    }
+    if (isExpired(existing)) {
       return res.status(400).json({
-        message: `Donation cannot be claimed in its current state (${donation.status}).`,
+        message: 'This food donation has expired and cannot be claimed.',
       });
     }
 
     const ngo = req.user;
+    // Atomic update guarantees duplicate NGO claims cannot succeed concurrently
+    const donation = await Donation.findOneAndUpdate(
+      {
+        _id: req.params.id,
+        status: { $in: ['available', 'ngo_declined'] },
+        claimedByNgo: null,
+        approvedCommunityArea: null,
+        expiryTime: { $gt: new Date() },
+      },
+      {
+        $set: {
+          status: 'claimed_by_ngo',
+          routeType: 'ngo_route',
+          claimedByNgo: ngo._id,
+        },
+        $push: {
+          statusHistory: {
+            status: 'claimed_by_ngo',
+            actor: ngo._id,
+            actorRole: ngo.role,
+            note: `Claimed by NGO ${ngo.organizationName}`,
+          },
+        },
+      },
+      { new: true }
+    );
+
+    if (!donation) {
+      return res.status(409).json({
+        message: 'Donation has already been claimed, routed, or expired.',
+      });
+    }
+
     const pickupCoords = donation.pickupLocation?.coordinates?.coordinates || [77.209, 28.6139];
     const dropoffCoords = ngo.coordinates?.coordinates || pickupCoords;
     const distanceKm = haversineDistanceKm(pickupCoords, dropoffCoords) ?? 0;
-
-    donation.status = 'claimed_by_ngo';
-    donation.routeType = 'ngo_route';
-    donation.claimedByNgo = ngo._id;
-    donation.statusHistory.push({
-      status: 'claimed_by_ngo',
-      actor: ngo._id,
-      actorRole: ngo.role,
-      note: `Claimed by NGO ${ngo.organizationName}`,
-    });
-    await donation.save();
 
     let pickupTask = await PickupTask.findOne({ donation: donation._id });
     if (!pickupTask) {
@@ -285,6 +393,9 @@ export async function declineDonation(req, res, next) {
     if (!donation) {
       return res.status(404).json({ message: 'Donation not found.' });
     }
+    if (isExpired(donation)) {
+      return res.status(400).json({ message: 'Expired food cannot be routed.' });
+    }
 
     if (!['available', 'ngo_declined'].includes(donation.status)) {
       return res.status(400).json({
@@ -302,18 +413,19 @@ export async function declineDonation(req, res, next) {
       });
     }
 
-    // Check if all NGOs in the city have declined or explicit escalation was requested
     const cityNgosCount = await User.countDocuments({
       role: 'ngo',
       city: new RegExp(`^${donation.pickupCity}$`, 'i'),
     });
 
-    const shouldEscalate =
+    const shouldSuggestCommunity =
       escalateToCommunity === true ||
       cityNgosCount <= 1 ||
       donation.declinedByNgos.length >= cityNgosCount;
 
-    if (shouldEscalate) {
+    // Never auto-redirect food without authorized coordinator approval:
+    // only mark ngo_declined and attach suggestedCommunityAreas for coordinator review.
+    if (shouldSuggestCommunity) {
       const areas = await CommunityArea.find({ isActive: true });
       const pickupCoords = donation.pickupLocation?.coordinates?.coordinates;
       donation.status = 'ngo_declined';
@@ -345,42 +457,139 @@ export async function declineDonation(req, res, next) {
 
     return res.json({
       donation: populated,
-      escalatedToCommunity: shouldEscalate,
+      awaitingCommunityApproval: shouldSuggestCommunity,
     });
   } catch (err) {
     return next(err);
   }
 }
 
-export async function escalateToCommunity(req, res, next) {
+export async function assignVolunteer(req, res, next) {
   try {
+    const { volunteerId } = req.body;
+    if (!volunteerId) {
+      return res.status(400).json({ message: 'volunteerId is required.' });
+    }
+
+    const [donation, volunteer] = await Promise.all([
+      Donation.findById(req.params.id),
+      User.findOne({ _id: volunteerId, role: 'volunteer' }),
+    ]);
+
+    if (!donation) {
+      return res.status(404).json({ message: 'Donation not found.' });
+    }
+    if (!volunteer) {
+      return res.status(404).json({ message: 'Volunteer account not found.' });
+    }
+    if (isExpired(donation)) {
+      return res.status(400).json({ message: 'Cannot assign volunteer to expired food.' });
+    }
+
+    if (
+      req.user.role === 'ngo' &&
+      donation.claimedByNgo?.toString() !== req.user._id.toString()
+    ) {
+      return res.status(403).json({
+        message: 'NGOs can only assign volunteers to donations they claimed.',
+      });
+    }
+
+    const task = await PickupTask.findOneAndUpdate(
+      {
+        donation: donation._id,
+        status: 'open',
+        assignedVolunteer: null,
+      },
+      {
+        $set: {
+          status: 'accepted',
+          assignedVolunteer: volunteer._id,
+          acceptedAt: new Date(),
+        },
+      },
+      { new: true }
+    );
+
+    if (!task) {
+      return res.status(409).json({
+        message: 'No open pickup task available for volunteer assignment.',
+      });
+    }
+
+    donation.status = 'pickup_assigned';
+    donation.statusHistory.push({
+      status: 'pickup_assigned',
+      actor: req.user._id,
+      actorRole: req.user.role,
+      note: `Assigned volunteer ${volunteer.name}`,
+    });
+    await donation.save();
+
+    return res.json({ donation, pickupTask: task });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function updateDonationStatus(req, res, next) {
+  try {
+    const { status, note } = req.body;
     const donation = await Donation.findById(req.params.id);
     if (!donation) {
       return res.status(404).json({ message: 'Donation not found.' });
     }
 
-    if (!['available', 'ngo_declined'].includes(donation.status)) {
-      return res.status(400).json({
-        message: `Donation cannot be escalated in state (${donation.status}).`,
+    const isDonorOwner = donation.donor.toString() === req.user._id.toString();
+    const isCoord = req.user.role === 'coordinator';
+    const isClaimingNgo = donation.claimedByNgo?.toString() === req.user._id.toString();
+
+    if (!isDonorOwner && !isCoord && !isClaimingNgo) {
+      return res.status(403).json({
+        message: 'You do not have permission to update this donation status.',
       });
     }
 
-    const areas = await CommunityArea.find({ isActive: true });
-    const pickupCoords = donation.pickupLocation?.coordinates?.coordinates;
-    donation.status = 'ngo_declined';
-    donation.suggestedCommunityAreas = buildSuggestedAreas(
-      areas,
-      pickupCoords,
-      donation.pickupCity
-    );
+    const allowedTransitions = {
+      available: ['ngo_declined', 'cancelled', 'expired'],
+      ngo_declined: ['cancelled', 'expired'],
+      claimed_by_ngo: ['cancelled', 'expired'],
+      community_approved: ['cancelled', 'expired'],
+    };
+
+    if (!allowedTransitions[donation.status]?.includes(status)) {
+      return res.status(400).json({
+        message: `Invalid donation status transition from ${donation.status} to ${status}.`,
+      });
+    }
+
+    if (status === 'ngo_declined') {
+      if (isExpired(donation)) {
+        return res.status(400).json({ message: 'Expired food cannot be routed.' });
+      }
+      const areas = await CommunityArea.find({ isActive: true });
+      donation.suggestedCommunityAreas = buildSuggestedAreas(
+        areas,
+        donation.pickupLocation?.coordinates?.coordinates,
+        donation.pickupCity
+      );
+    }
+
+    donation.status = status;
     donation.statusHistory.push({
-      status: 'ngo_declined',
+      status,
       actor: req.user._id,
       actorRole: req.user.role,
-      note: req.body?.note || 'No suitable NGO available; escalated to Community Route suggestions',
+      note: note || `Status updated to ${status}`,
     });
-
     await donation.save();
+
+    if (['cancelled', 'expired'].includes(status)) {
+      await PickupTask.updateMany(
+        { donation: donation._id, status: { $in: ['open', 'accepted'] } },
+        { $set: { status: 'cancelled' } }
+      );
+    }
 
     const populated = await Donation.findById(donation._id).populate(
       'suggestedCommunityAreas.area'
@@ -391,45 +600,65 @@ export async function escalateToCommunity(req, res, next) {
   }
 }
 
-export async function approveCommunityRoute(req, res, next) {
+export async function approveCommunityDistribution(req, res, next) {
   try {
     const { communityAreaId, note } = req.body;
     if (!communityAreaId) {
       return res.status(400).json({ message: 'communityAreaId is required.' });
     }
 
-    const [donation, area] = await Promise.all([
-      Donation.findById(req.params.id),
-      CommunityArea.findById(communityAreaId),
-    ]);
-
-    if (!donation) {
+    const existing = await Donation.findById(req.params.id);
+    if (!existing) {
       return res.status(404).json({ message: 'Donation not found.' });
     }
+    if (isExpired(existing)) {
+      return res.status(400).json({
+        message: 'This food donation has expired and cannot be distributed.',
+      });
+    }
+
+    const area = await CommunityArea.findById(communityAreaId);
     if (!area || !area.isActive) {
       return res.status(404).json({ message: 'Community distribution area not found or inactive.' });
     }
-    if (!['ngo_declined', 'available'].includes(donation.status)) {
-      return res.status(400).json({
-        message: `Donation cannot be approved for community route in state (${donation.status}).`,
+
+    // Atomic update prevents concurrent duplicate routing/claims
+    const donation = await Donation.findOneAndUpdate(
+      {
+        _id: req.params.id,
+        status: { $in: ['ngo_declined', 'available'] },
+        claimedByNgo: null,
+        approvedCommunityArea: null,
+        expiryTime: { $gt: new Date() },
+      },
+      {
+        $set: {
+          status: 'community_approved',
+          routeType: 'community_route',
+          approvedCommunityArea: area._id,
+          approvedByCoordinator: req.user._id,
+        },
+        $push: {
+          statusHistory: {
+            status: 'community_approved',
+            actor: req.user._id,
+            actorRole: req.user.role,
+            note: note || `Approved for community distribution at ${area.name} (${area.city})`,
+          },
+        },
+      },
+      { new: true }
+    );
+
+    if (!donation) {
+      return res.status(409).json({
+        message: 'Donation has already been claimed, approved, or expired.',
       });
     }
 
     const pickupCoords = donation.pickupLocation?.coordinates?.coordinates || [77.209, 28.6139];
     const dropoffCoords = area.coordinates?.coordinates || pickupCoords;
     const distanceKm = haversineDistanceKm(pickupCoords, dropoffCoords) ?? 0;
-
-    donation.status = 'community_approved';
-    donation.routeType = 'community_route';
-    donation.approvedCommunityArea = area._id;
-    donation.approvedByCoordinator = req.user._id;
-    donation.statusHistory.push({
-      status: 'community_approved',
-      actor: req.user._id,
-      actorRole: req.user.role,
-      note: note || `Approved for community distribution at ${area.name} (${area.city})`,
-    });
-    await donation.save();
 
     let pickupTask = await PickupTask.findOne({ donation: donation._id });
     if (!pickupTask) {

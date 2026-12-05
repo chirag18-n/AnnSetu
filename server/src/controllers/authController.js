@@ -4,9 +4,20 @@ import { resolveCoordinates } from '../utils/geo.js';
 
 const PUBLIC_ROLES = new Set(['donor', 'ngo', 'volunteer']);
 const VALID_DONOR_TYPES = new Set(['restaurant_hotel', 'wedding_event', 'local_individual']);
+const DISALLOWED_ID_FIELDS = ['governmentId', 'aadhaar', 'aadhar', 'pan', 'passport', 'idNumber', 'idPhoto'];
+
+function hasDisallowedIdFields(body = {}) {
+  return DISALLOWED_ID_FIELDS.some((field) => body[field] !== undefined && body[field] !== '');
+}
 
 export async function register(req, res, next) {
   try {
+    if (hasDisallowedIdFields(req.body)) {
+      return res.status(400).json({
+        message: 'Government ID numbers and ID photographs are not collected by AnnSetu.',
+      });
+    }
+
     const {
       role,
       name,
@@ -31,6 +42,10 @@ export async function register(req, res, next) {
       return res.status(400).json({
         message: 'Email, phone, address, and password are required.',
       });
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) {
+      return res.status(400).json({ message: 'Please provide a valid email address.' });
     }
 
     if (String(password).length < 6) {

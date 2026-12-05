@@ -1,8 +1,8 @@
 import { Router } from 'express';
-import { getDashboardOverview } from '../controllers/dashboardController.js';
+import { getDashboardStats } from '../controllers/dashboardController.js';
 
 const router = Router();
 
-router.get('/overview', getDashboardOverview);
+router.get('/stats', getDashboardStats);
 
 export default router;

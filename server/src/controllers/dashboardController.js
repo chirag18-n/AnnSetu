@@ -3,8 +3,9 @@ import { Donation } from '../models/Donation.js';
 import { PickupTask } from '../models/PickupTask.js';
 import { CommunityArea } from '../models/CommunityArea.js';
 
-export async function getDashboardOverview(req, res, next) {
+export async function getDashboardStats(req, res, next) {
   try {
+    const now = new Date();
     const [
       totalDonations,
       activeDonations,
@@ -13,41 +14,36 @@ export async function getDashboardOverview(req, res, next) {
       communityRoutedCount,
       totalVolunteers,
       totalNgos,
+      totalDonors,
       totalCommunityAreas,
-      mapDonations,
-      mapNgos,
-      mapCommunityAreas,
-      recentTasks,
+      recentDeliveries,
     ] = await Promise.all([
       Donation.countDocuments(),
       Donation.countDocuments({
         status: {
-          $in: ['available', 'claimed_by_ngo', 'ngo_declined', 'community_approved', 'pickup_assigned', 'collected'],
+          $in: [
+            'available',
+            'claimed_by_ngo',
+            'ngo_declined',
+            'community_approved',
+            'pickup_assigned',
+            'collected',
+          ],
         },
+        expiryTime: { $gt: now },
       }),
       Donation.find({ status: 'delivered' }).select('mealPackets routeType'),
       Donation.countDocuments({ status: 'ngo_declined' }),
       Donation.countDocuments({ routeType: 'community_route' }),
       User.countDocuments({ role: 'volunteer' }),
       User.countDocuments({ role: 'ngo' }),
+      User.countDocuments({ role: 'donor' }),
       CommunityArea.countDocuments({ isActive: true }),
-      Donation.find({
-        status: { $nin: ['expired', 'cancelled'] },
-      })
-        .populate('donor', 'name organizationName donorType city')
-        .populate('claimedByNgo', 'organizationName city')
-        .populate('approvedCommunityArea', 'name city address')
-        .sort({ createdAt: -1 })
-        .limit(50),
-      User.find({ role: 'ngo' })
-        .select('organizationName name address city coordinates verificationStatus stats')
-        .limit(30),
-      CommunityArea.find({ isActive: true }).limit(30),
-      PickupTask.find()
-        .populate('donation', 'foodName mealPackets pickupCity status')
+      PickupTask.find({ status: 'delivered' })
+        .populate('donation', 'foodName mealPackets pickupCity routeType')
         .populate('assignedVolunteer', 'name')
-        .sort({ updatedAt: -1 })
-        .limit(8),
+        .sort({ deliveredAt: -1 })
+        .limit(5),
     ]);
 
     const totalMealsRescued = deliveredDonations.reduce(
@@ -55,18 +51,24 @@ export async function getDashboardOverview(req, res, next) {
       0
     );
 
-    const pendingMealsPipeline = await Donation.aggregate([
+    const activeMealsAgg = await Donation.aggregate([
       {
         $match: {
           status: {
-            $in: ['available', 'claimed_by_ngo', 'ngo_declined', 'community_approved', 'pickup_assigned', 'collected'],
+            $in: [
+              'available',
+              'claimed_by_ngo',
+              'ngo_declined',
+              'community_approved',
+              'pickup_assigned',
+              'collected',
+            ],
           },
+          expiryTime: { $gt: now },
         },
       },
       { $group: { _id: null, total: { $sum: '$mealPackets' } } },
     ]);
-
-    const activeMealPackets = pendingMealsPipeline[0]?.total || 0;
 
     return res.json({
       stats: {
@@ -74,19 +76,16 @@ export async function getDashboardOverview(req, res, next) {
         activeDonations,
         deliveredCount: deliveredDonations.length,
         totalMealsRescued,
-        activeMealPackets,
+        activeMealPackets: activeMealsAgg[0]?.total || 0,
         ngoDeclinedCount,
         communityRoutedCount,
         totalVolunteers,
         totalNgos,
+        totalDonors,
         totalCommunityAreas,
       },
-      mapData: {
-        donations: mapDonations,
-        ngos: mapNgos,
-        communityAreas: mapCommunityAreas,
-      },
-      recentTasks,
+      recentDeliveries,
+      dataSource: 'mongodb',
     });
   } catch (err) {
     return next(err);

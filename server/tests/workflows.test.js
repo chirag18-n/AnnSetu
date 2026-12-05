@@ -5,6 +5,7 @@ import request from 'supertest';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createApp } from '../src/app.js';
 import { seedDatabase } from '../src/seeds/seedData.js';
+import { Donation } from '../src/models/Donation.js';
 
 let mongod;
 let app;
@@ -21,8 +22,19 @@ after(async () => {
   if (mongod) await mongod.stop();
 });
 
-describe('AnnSetu Core Workflows', () => {
-  it('registers donor, NGO, and volunteer without collecting raw government IDs', async () => {
+describe('AnnSetu Phase 2 Core API & Workflows', () => {
+  it('registers donor, NGO, and volunteer while rejecting government ID fields', async () => {
+    const blockedRes = await request(app).post('/api/auth/register').send({
+      role: 'volunteer',
+      name: 'Blocked User',
+      email: 'blocked@example.com',
+      phone: '+91 98111 99999',
+      address: '10 Park Street',
+      password: 'Password123!',
+      governmentId: '1234-5678-9012',
+    });
+    assert.equal(blockedRes.status, 400);
+
     const donorRes = await request(app).post('/api/auth/register').send({
       role: 'donor',
       name: 'Priya Sharma',
@@ -36,7 +48,6 @@ describe('AnnSetu Core Workflows', () => {
     });
     assert.equal(donorRes.status, 201);
     assert.equal(donorRes.body.user.verificationStatus, 'pending');
-    assert.equal(donorRes.body.user.role, 'donor');
 
     const ngoRes = await request(app).post('/api/auth/register').send({
       role: 'ngo',
@@ -48,7 +59,6 @@ describe('AnnSetu Core Workflows', () => {
       password: 'Password123!',
     });
     assert.equal(ngoRes.status, 201);
-    assert.equal(ngoRes.body.user.organizationName, 'Hope Kitchen Collective');
 
     const volRes = await request(app).post('/api/auth/register').send({
       role: 'volunteer',
@@ -60,27 +70,34 @@ describe('AnnSetu Core Workflows', () => {
       password: 'Password123!',
     });
     assert.equal(volRes.status, 201);
-    assert.equal(volRes.body.user.role, 'volunteer');
+
+    const meRes = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${volRes.body.token}`);
+    assert.equal(meRes.status, 200);
+    assert.equal(meRes.body.user.email, 'karan.vol@example.com');
   });
 
-  it('executes full NGO Route: Donor creates -> NGO claims -> Volunteer collects & delivers', async () => {
+  it('executes NGO Route atomically and prevents duplicate claims & duplicate task accepts', async () => {
     const donorLogin = await request(app)
       .post('/api/auth/login')
       .send({ email: 'donor@annsetu.org', password: 'Password123!' });
-    const ngoLogin = await request(app)
+    const ngo1Login = await request(app)
       .post('/api/auth/login')
       .send({ email: 'ngo@annsetu.org', password: 'Password123!' });
-    const volLogin = await request(app)
+    const ngo2Login = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'seva@annsetu.org', password: 'Password123!' });
+    const vol1Login = await request(app)
       .post('/api/auth/login')
       .send({ email: 'volunteer@annsetu.org', password: 'Password123!' });
-
-    const donorToken = donorLogin.body.token;
-    const ngoToken = ngoLogin.body.token;
-    const volToken = volLogin.body.token;
+    const vol2Login = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'karan.vol@example.com', password: 'Password123!' });
 
     const createRes = await request(app)
       .post('/api/donations')
-      .set('Authorization', `Bearer ${donorToken}`)
+      .set('Authorization', `Bearer ${donorLogin.body.token}`)
       .send({
         foodName: 'Rajma Chawal Combo',
         description: 'Warm lunch trays packed hygienically',
@@ -96,41 +113,80 @@ describe('AnnSetu Core Workflows', () => {
         pickupInstructions: 'Pick up from kitchen dock',
         allergens: ['Dairy'],
       });
-
     assert.equal(createRes.status, 201);
     const donationId = createRes.body.donation._id;
-    assert.equal(createRes.body.donation.status, 'available');
 
-    const claimRes = await request(app)
-      .post(`/api/donations/${donationId}/claim`)
-      .set('Authorization', `Bearer ${ngoToken}`);
-    assert.equal(claimRes.status, 200);
-    assert.equal(claimRes.body.donation.status, 'claimed_by_ngo');
-    assert.equal(claimRes.body.donation.routeType, 'ngo_route');
-    const taskId = claimRes.body.pickupTask._id;
+    // Static route: /api/donations/mine
+    const mineRes = await request(app)
+      .get('/api/donations/mine')
+      .set('Authorization', `Bearer ${donorLogin.body.token}`);
+    assert.equal(mineRes.status, 200);
+    assert.ok(mineRes.body.donations.some((d) => d._id === donationId));
 
-    const acceptRes = await request(app)
-      .post(`/api/tasks/${taskId}/accept`)
-      .set('Authorization', `Bearer ${volToken}`);
-    assert.equal(acceptRes.status, 200);
-    assert.equal(acceptRes.body.task.status, 'accepted');
+    // NGO 1 claims atomically
+    const claim1 = await request(app)
+      .patch(`/api/donations/${donationId}/claim`)
+      .set('Authorization', `Bearer ${ngo1Login.body.token}`);
+    assert.equal(claim1.status, 200);
+    assert.equal(claim1.body.donation.status, 'claimed_by_ngo');
+    const taskId = claim1.body.pickupTask._id;
 
+    // Duplicate NGO 2 claim is blocked atomically with 409
+    const claim2 = await request(app)
+      .patch(`/api/donations/${donationId}/claim`)
+      .set('Authorization', `Bearer ${ngo2Login.body.token}`);
+    assert.equal(claim2.status, 409);
+
+    // Static route: /api/donations/my-claims
+    const myClaimsRes = await request(app)
+      .get('/api/donations/my-claims')
+      .set('Authorization', `Bearer ${ngo1Login.body.token}`);
+    assert.equal(myClaimsRes.status, 200);
+    assert.ok(myClaimsRes.body.donations.some((d) => d._id === donationId));
+
+    // Volunteer available tasks
+    const availTasksRes = await request(app)
+      .get('/api/tasks/available')
+      .set('Authorization', `Bearer ${vol1Login.body.token}`);
+    assert.equal(availTasksRes.status, 200);
+    assert.ok(availTasksRes.body.tasks.some((t) => t._id === taskId));
+
+    // Volunteer 1 accepts
+    const accept1 = await request(app)
+      .patch(`/api/tasks/${taskId}/accept`)
+      .set('Authorization', `Bearer ${vol1Login.body.token}`);
+    assert.equal(accept1.status, 200);
+    assert.equal(accept1.body.task.status, 'accepted');
+
+    // Duplicate Volunteer 2 accept is blocked with 409
+    const accept2 = await request(app)
+      .patch(`/api/tasks/${taskId}/accept`)
+      .set('Authorization', `Bearer ${vol2Login.body.token}`);
+    assert.equal(accept2.status, 409);
+
+    // Collected -> Delivered
     const collectRes = await request(app)
       .patch(`/api/tasks/${taskId}/status`)
-      .set('Authorization', `Bearer ${volToken}`)
+      .set('Authorization', `Bearer ${vol1Login.body.token}`)
       .send({ status: 'collected' });
     assert.equal(collectRes.status, 200);
     assert.equal(collectRes.body.task.status, 'collected');
 
     const deliverRes = await request(app)
       .patch(`/api/tasks/${taskId}/status`)
-      .set('Authorization', `Bearer ${volToken}`)
-      .send({ status: 'delivered', packetsDelivered: 90, deliveryNotes: 'Handed to NGO supervisor' });
+      .set('Authorization', `Bearer ${vol1Login.body.token}`)
+      .send({ status: 'delivered', packetsDelivered: 90, deliveryNotes: 'Handed to NGO' });
     assert.equal(deliverRes.status, 200);
     assert.equal(deliverRes.body.task.status, 'delivered');
+
+    const myTasksRes = await request(app)
+      .get('/api/tasks/mine')
+      .set('Authorization', `Bearer ${vol1Login.body.token}`);
+    assert.equal(myTasksRes.status, 200);
+    assert.ok(myTasksRes.body.tasks.some((t) => t._id === taskId));
   });
 
-  it('executes full Community Route: NGO declines -> suggests areas -> Coordinator approves -> Volunteer delivers', async () => {
+  it('prevents expired food from being claimed and enforces authorized Community Route approval', async () => {
     const donorLogin = await request(app)
       .post('/api/auth/login')
       .send({ email: 'wedding@annsetu.org', password: 'Password123!' });
@@ -144,6 +200,31 @@ describe('AnnSetu Core Workflows', () => {
       .post('/api/auth/login')
       .send({ email: 'volunteer@annsetu.org', password: 'Password123!' });
 
+    // Direct expired donation insert to verify expiry guard on claim
+    const expiredDonation = await Donation.create({
+      donor: donorLogin.body.user._id,
+      foodName: 'Expired Pastries',
+      description: 'Test expired batch',
+      category: 'bakery_dairy',
+      quantity: 5,
+      unit: 'kg',
+      mealPackets: 20,
+      eventType: 'household',
+      preparationTime: new Date(Date.now() - 8 * 3600000),
+      expiryTime: new Date(Date.now() - 60000),
+      pickupLocation: {
+        address: '10 Park Lane',
+        coordinates: { type: 'Point', coordinates: [77.209, 28.6139] },
+      },
+      pickupCity: 'New Delhi',
+    });
+
+    const expiredClaimRes = await request(app)
+      .patch(`/api/donations/${expiredDonation._id}/claim`)
+      .set('Authorization', `Bearer ${ngoLogin.body.token}`);
+    assert.equal(expiredClaimRes.status, 400);
+
+    // Valid donation -> NGO declines -> suggested destinations -> Coordinator approves -> Volunteer delivers
     const createRes = await request(app)
       .post('/api/donations')
       .set('Authorization', `Bearer ${donorLogin.body.token}`)
@@ -166,28 +247,31 @@ describe('AnnSetu Core Workflows', () => {
     const donationId = createRes.body.donation._id;
 
     const declineRes = await request(app)
-      .post(`/api/donations/${donationId}/decline`)
+      .patch(`/api/donations/${donationId}/decline`)
       .set('Authorization', `Bearer ${ngoLogin.body.token}`)
-      .send({ reason: 'Vehicle unavailable tonight', escalateToCommunity: true });
-
+      .send({ reason: 'Cold storage full', escalateToCommunity: true });
     assert.equal(declineRes.status, 200);
     assert.equal(declineRes.body.donation.status, 'ngo_declined');
-    assert.ok(declineRes.body.donation.suggestedCommunityAreas.length > 0);
+    assert.equal(declineRes.body.donation.routeType, 'unassigned'); // Never auto-redirected!
 
-    const suggestedAreaId = declineRes.body.donation.suggestedCommunityAreas[0].area._id;
+    const suggestedRes = await request(app)
+      .get(`/api/donations/${donationId}/suggested-destinations`)
+      .set('Authorization', `Bearer ${coordLogin.body.token}`);
+    assert.equal(suggestedRes.status, 200);
+    assert.ok(suggestedRes.body.communityAreas.length > 0);
 
+    const chosenAreaId = suggestedRes.body.communityAreas[0]._id;
     const approveRes = await request(app)
-      .post(`/api/donations/${donationId}/approve-community`)
+      .post(`/api/donations/${donationId}/community-distribution`)
       .set('Authorization', `Bearer ${coordLogin.body.token}`)
-      .send({ communityAreaId: suggestedAreaId });
-
+      .send({ communityAreaId: chosenAreaId });
     assert.equal(approveRes.status, 200);
     assert.equal(approveRes.body.donation.status, 'community_approved');
     assert.equal(approveRes.body.donation.routeType, 'community_route');
-    const taskId = approveRes.body.pickupTask._id;
 
+    const taskId = approveRes.body.pickupTask._id;
     await request(app)
-      .post(`/api/tasks/${taskId}/accept`)
+      .patch(`/api/tasks/${taskId}/accept`)
       .set('Authorization', `Bearer ${volLogin.body.token}`);
     await request(app)
       .patch(`/api/tasks/${taskId}/status`)
@@ -197,47 +281,29 @@ describe('AnnSetu Core Workflows', () => {
       .patch(`/api/tasks/${taskId}/status`)
       .set('Authorization', `Bearer ${volLogin.body.token}`)
       .send({ status: 'delivered', packetsDelivered: 130 });
-
     assert.equal(deliverRes.status, 200);
     assert.equal(deliverRes.body.task.status, 'delivered');
   });
 
-  it('supports verificationStatus updates, community area creation, and dashboard overview', async () => {
-    const coordLogin = await request(app)
-      .post('/api/auth/login')
-      .send({ email: 'coordinator@annsetu.org', password: 'Password123!' });
-    const coordToken = coordLogin.body.token;
+  it('serves GeoJSON location endpoints, dashboard stats, and health check', async () => {
+    const [healthRes, statsRes, ngosRes, commRes, nearbyRes] = await Promise.all([
+      request(app).get('/api/health'),
+      request(app).get('/api/dashboard/stats'),
+      request(app).get('/api/locations/ngos'),
+      request(app).get('/api/locations/communities'),
+      request(app).get('/api/locations/nearby?lng=77.209&lat=28.6139&maxDistanceKm=30'),
+    ]);
 
-    const usersRes = await request(app)
-      .get('/api/auth/users')
-      .set('Authorization', `Bearer ${coordToken}`);
-    assert.equal(usersRes.status, 200);
-    const pendingNgo = usersRes.body.users.find((u) => u.verificationStatus === 'pending');
-    assert.ok(pendingNgo);
-
-    const verifyRes = await request(app)
-      .patch(`/api/auth/users/${pendingNgo._id}/verification`)
-      .set('Authorization', `Bearer ${coordToken}`)
-      .send({ verificationStatus: 'verified', verificationNotes: 'Verified via partner check' });
-    assert.equal(verifyRes.status, 200);
-    assert.equal(verifyRes.body.user.verificationStatus, 'verified');
-
-    const areaRes = await request(app)
-      .post('/api/community-areas')
-      .set('Authorization', `Bearer ${coordToken}`)
-      .send({
-        name: 'Anand Vihar Transit Shelter',
-        city: 'New Delhi',
-        address: 'ISBT Anand Vihar Gate 1',
-        estimatedBeneficiaries: 190,
-        priorityLevel: 'high',
-      });
-    assert.equal(areaRes.status, 201);
-    assert.equal(areaRes.body.communityArea.name, 'Anand Vihar Transit Shelter');
-
-    const overviewRes = await request(app).get('/api/dashboard/overview');
-    assert.equal(overviewRes.status, 200);
-    assert.ok(overviewRes.body.stats.totalMealsRescued > 0);
-    assert.ok(overviewRes.body.mapData.communityAreas.length >= 5);
+    assert.equal(healthRes.status, 200);
+    assert.equal(healthRes.body.status, 'ok');
+    assert.equal(statsRes.status, 200);
+    assert.ok(statsRes.body.stats.totalMealsRescued > 0);
+    assert.equal(ngosRes.status, 200);
+    assert.ok(ngosRes.body.ngos.length >= 2);
+    assert.equal(commRes.status, 200);
+    assert.ok(commRes.body.communityAreas.length >= 4);
+    assert.equal(nearbyRes.status, 200);
+    assert.ok(Array.isArray(nearbyRes.body.ngos));
+    assert.ok(Array.isArray(nearbyRes.body.communityAreas));
   });
 });

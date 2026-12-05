@@ -3,41 +3,50 @@ import { Donation } from '../models/Donation.js';
 import { User } from '../models/User.js';
 import { CommunityArea } from '../models/CommunityArea.js';
 
-export async function listTasks(req, res, next) {
+function populateTaskQuery(query) {
+  return query
+    .populate({
+      path: 'donation',
+      select:
+        'foodName description category quantity unit mealPackets eventType preparationTime expiryTime pickupInstructions allergens foodImage status routeType pickupCity',
+      populate: {
+        path: 'donor',
+        select: 'name organizationName phone address donorType',
+      },
+    })
+    .populate('destinationNgo', 'organizationName phone address city')
+    .populate(
+      'destinationCommunityArea',
+      'name address landmark city localPointOfContact estimatedBeneficiaries'
+    )
+    .populate('assignedVolunteer', 'name phone city verificationStatus');
+}
+
+export async function listAvailableTasks(req, res, next) {
   try {
-    const { scope = 'open', city, routeType } = req.query;
-    const filter = {};
+    const { city, routeType } = req.query;
+    const filter = { status: 'open' };
+    if (city) filter.pickupCity = new RegExp(city.trim(), 'i');
+    if (routeType) filter.routeType = routeType;
 
-    if (city) {
-      filter.pickupCity = new RegExp(city.trim(), 'i');
-    }
-    if (routeType) {
-      filter.routeType = routeType;
-    }
+    const tasks = await populateTaskQuery(PickupTask.find(filter).sort({ createdAt: -1 }));
+    const now = new Date();
+    const nonExpiredTasks = tasks.filter(
+      (t) => t.donation && (!t.donation.expiryTime || new Date(t.donation.expiryTime) > now)
+    );
 
-    if (scope === 'open') {
-      filter.status = 'open';
-    } else if (scope === 'mine') {
-      filter.assignedVolunteer = req.user._id;
-    } else if (scope === 'active') {
-      filter.status = { $in: ['open', 'accepted', 'collected'] };
-    }
+    return res.json({ tasks: nonExpiredTasks });
+  } catch (err) {
+    return next(err);
+  }
+}
 
-    const tasks = await PickupTask.find(filter)
-      .populate({
-        path: 'donation',
-        select:
-          'foodName description category quantity unit mealPackets eventType preparationTime expiryTime pickupInstructions allergens foodImage status routeType pickupCity',
-        populate: {
-          path: 'donor',
-          select: 'name organizationName phone address donorType',
-        },
-      })
-      .populate('destinationNgo', 'organizationName phone address city')
-      .populate('destinationCommunityArea', 'name address landmark city localPointOfContact estimatedBeneficiaries')
-      .populate('assignedVolunteer', 'name phone city verificationStatus')
-      .sort({ createdAt: -1 });
+export async function listMyTasks(req, res, next) {
+  try {
+    const filter =
+      req.user.role === 'coordinator' ? {} : { assignedVolunteer: req.user._id };
 
+    const tasks = await populateTaskQuery(PickupTask.find(filter).sort({ updatedAt: -1 }));
     return res.json({ tasks });
   } catch (err) {
     return next(err);
@@ -46,19 +55,41 @@ export async function listTasks(req, res, next) {
 
 export async function acceptTask(req, res, next) {
   try {
-    const task = await PickupTask.findById(req.params.id);
-    if (!task) {
+    const existingTask = await PickupTask.findById(req.params.id).populate('donation');
+    if (!existingTask) {
       return res.status(404).json({ message: 'Pickup task not found.' });
     }
-
-    if (task.status !== 'open' || task.assignedVolunteer) {
-      return res.status(400).json({ message: 'This pickup task has already been claimed.' });
+    if (
+      existingTask.donation?.expiryTime &&
+      new Date(existingTask.donation.expiryTime) <= new Date()
+    ) {
+      return res.status(400).json({
+        message: 'Cannot accept pickup for an expired food donation.',
+      });
     }
 
-    task.status = 'accepted';
-    task.assignedVolunteer = req.user._id;
-    task.acceptedAt = new Date();
-    await task.save();
+    // Atomic update prevents two volunteers from accepting the same open task
+    const task = await PickupTask.findOneAndUpdate(
+      {
+        _id: req.params.id,
+        status: 'open',
+        assignedVolunteer: null,
+      },
+      {
+        $set: {
+          status: 'accepted',
+          assignedVolunteer: req.user._id,
+          acceptedAt: new Date(),
+        },
+      },
+      { new: true }
+    );
+
+    if (!task) {
+      return res.status(409).json({
+        message: 'This pickup task has already been claimed by another volunteer.',
+      });
+    }
 
     const donation = await Donation.findById(task.donation);
     if (donation) {
@@ -72,12 +103,7 @@ export async function acceptTask(req, res, next) {
       await donation.save();
     }
 
-    const populated = await PickupTask.findById(task._id)
-      .populate('donation')
-      .populate('destinationNgo', 'organizationName phone address')
-      .populate('destinationCommunityArea', 'name address landmark localPointOfContact')
-      .populate('assignedVolunteer', 'name phone');
-
+    const populated = await populateTaskQuery(PickupTask.findById(task._id));
     return res.json({ task: populated });
   } catch (err) {
     return next(err);
@@ -114,6 +140,12 @@ export async function updateTaskStatus(req, res, next) {
     const donation = await Donation.findById(task.donation);
 
     if (status === 'collected') {
+      if (donation?.expiryTime && new Date(donation.expiryTime) <= new Date()) {
+        return res.status(400).json({
+          message: 'Food has passed its expiry time and cannot be collected for distribution.',
+        });
+      }
+
       task.status = 'collected';
       task.collectedAt = new Date();
       if (donation) {
@@ -179,12 +211,7 @@ export async function updateTaskStatus(req, res, next) {
 
     await task.save();
 
-    const populated = await PickupTask.findById(task._id)
-      .populate('donation')
-      .populate('destinationNgo', 'organizationName phone address')
-      .populate('destinationCommunityArea', 'name address landmark localPointOfContact')
-      .populate('assignedVolunteer', 'name phone');
-
+    const populated = await populateTaskQuery(PickupTask.findById(task._id));
     return res.json({ task: populated });
   } catch (err) {
     return next(err);
