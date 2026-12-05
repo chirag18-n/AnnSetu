@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { StatusBadge } from '../components/StatusBadge';
 import { LoadingSpinner } from '../components/LoadingSpinner';
+import CommunityMap from '../components/CommunityMap';
 
 export function CommunityDistributionPage() {
   const { user } = useAuth();
@@ -13,12 +14,14 @@ export function CommunityDistributionPage() {
 
   const [areas, setAreas] = useState([]);
   const [ngos, setNgos] = useState([]);
+  const [donorPickups, setDonorPickups] = useState([]);
+  const [mapError, setMapError] = useState(null);
   const [donations, setDonations] = useState([]);
   const [users, setUsers] = useState([]);
   const [selectedAreas, setSelectedAreas] = useState({});
   const [newArea, setNewArea] = useState({
     name: '',
-    city: 'New Delhi',
+    city: 'Bhopal',
     address: '',
     estimatedBeneficiaries: 150,
     priorityLevel: 'high',
@@ -29,13 +32,16 @@ export function CommunityDistributionPage() {
 
   const loadData = async () => {
     setLoading(true);
+    setMapError(null);
     try {
-      const [areasRes, ngosRes] = await Promise.all([
+      const [areasRes, ngosRes, nearbyRes] = await Promise.all([
         api.get('/locations/communities'),
         api.get('/locations/ngos'),
+        api.get('/locations/nearby?lng=77.4126&lat=23.2599&maxDistanceKm=50&type=donations'),
       ]);
       setAreas(areasRes.data.communityAreas || []);
       setNgos(ngosRes.data.ngos || []);
+      setDonorPickups(nearbyRes.data.donorPickups || []);
 
       if (isCoordinator) {
         const [donRes, usersRes] = await Promise.all([
@@ -46,7 +52,9 @@ export function CommunityDistributionPage() {
         setUsers(usersRes.data.users || []);
       }
     } catch (err) {
-      showToast(getApiErrorMessage(err), 'error');
+      const msg = getApiErrorMessage(err, 'Failed to load community locations from backend.');
+      setMapError(msg);
+      showToast(msg, 'error');
     } finally {
       setLoading(false);
     }
@@ -111,7 +119,7 @@ export function CommunityDistributionPage() {
       showToast('Community distribution zone created.', 'success');
       setNewArea({
         name: '',
-        city: 'New Delhi',
+        city: 'Bhopal',
         address: '',
         estimatedBeneficiaries: 150,
         priorityLevel: 'high',
@@ -132,7 +140,7 @@ export function CommunityDistributionPage() {
           Community Distribution Network
         </span>
         <h1 className="mt-2 font-display text-3xl font-bold sm:text-4xl">
-          Authorized Community Route & Distribution Zones
+          Authorized Community Route & Distribution Map
         </h1>
         <p className="mt-2 max-w-3xl text-sm text-cream/85">
           When NGOs are unavailable or decline a batch, AnnSetu suggests nearby underserved
@@ -140,6 +148,19 @@ export function CommunityDistributionPage() {
           approve each community destination before volunteers collect.
         </p>
       </div>
+
+      {/* Live CommunityMap connected to /api/locations/* */}
+      <CommunityMap
+        ngos={ngos}
+        communityAreas={areas}
+        donorPickups={donorPickups}
+        center={[23.2599, 77.4126]}
+        zoom={12}
+        height="460px"
+        loading={loading}
+        error={mapError}
+        emptyMessage="No active NGOs, community zones, or public pickup locations are currently available."
+      />
 
       {loading ? (
         <LoadingSpinner label="Loading community distribution zones..." />
@@ -229,7 +250,7 @@ export function CommunityDistributionPage() {
                 {areas.map((area) => (
                   <div
                     key={area._id}
-                    className="rounded-2xl border border-forest/15 bg-white p-5 shadow-card space-y-2"
+                    className="space-y-2 rounded-2xl border border-forest/15 bg-white p-5 shadow-card"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1 text-xs font-bold uppercase text-harvest-dark">
@@ -250,7 +271,7 @@ export function CommunityDistributionPage() {
             </section>
 
             <section className="space-y-6 lg:col-span-5">
-              <div className="rounded-2xl border border-forest/15 bg-white p-5 shadow-card space-y-3">
+              <div className="space-y-3 rounded-2xl border border-forest/15 bg-white p-5 shadow-card">
                 <div className="flex items-center gap-2">
                   <Building2 className="h-5 w-5 text-forest" />
                   <h2 className="font-display text-xl font-bold text-forest">
@@ -270,20 +291,6 @@ export function CommunityDistributionPage() {
                     </div>
                   ))}
                 </div>
-              </div>
-
-              {/* Integration slot notice for OpenCode's CommunityMap.jsx */}
-              <div
-                id="community-map-integration-slot"
-                className="rounded-2xl border border-dashed border-harvest bg-white p-5 text-xs text-stone-600"
-              >
-                <p className="font-bold text-forest">Community Map Integration Slot</p>
-                <p className="mt-1">
-                  OpenCode’s independent <code>CommunityMap.jsx</code> module connects to{' '}
-                  <code>GET /api/locations/ngos</code>,{' '}
-                  <code>GET /api/locations/communities</code>, and{' '}
-                  <code>GET /api/locations/nearby</code>. See <code>AGENT_INTEGRATION.md</code>.
-                </p>
               </div>
             </section>
           </div>

@@ -1,9 +1,10 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { AuthProvider } from './context/AuthContext';
+import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { ProtectedRoute } from './components/ProtectedRoute';
+import AskRobin from './components/AskRobin';
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
@@ -19,6 +20,73 @@ import { MyTasksPage } from './pages/MyTasksPage';
 import { CommunityDistributionPage } from './pages/CommunityDistributionPage';
 import { AboutPage } from './pages/AboutPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+
+function AskRobinShell() {
+  const navigate = useNavigate();
+  const { user } = useAuth();
+
+  const resolveRoute = (action) => {
+    const key = action?.action;
+    if (key === 'donate') {
+      if (user?.role === 'donor' || user?.role === 'coordinator') return '/donor/create';
+      if (user) return '/community';
+      return '/register?role=donor';
+    }
+    if (key === 'ngos') {
+      if (user?.role === 'ngo' || user?.role === 'coordinator') return '/ngo/available';
+      return '/community';
+    }
+    if (key === 'volunteer') {
+      if (user?.role === 'volunteer' || user?.role === 'coordinator') return '/volunteer/available';
+      if (user) return '/community';
+      return '/register?role=volunteer';
+    }
+    if (key === 'map') {
+      return '/community';
+    }
+    return action?.route || action?.href || '/community';
+  };
+
+  const quickActions = [
+    {
+      label: 'Donate Food',
+      value: 'How can I donate food?',
+      action: 'donate',
+      route: resolveRoute({ action: 'donate' }),
+    },
+    {
+      label: 'Find NGOs',
+      value: 'How can NGOs claim food?',
+      action: 'ngos',
+      route: resolveRoute({ action: 'ngos' }),
+    },
+    {
+      label: 'Become a Volunteer',
+      value: 'How can I volunteer?',
+      action: 'volunteer',
+      route: resolveRoute({ action: 'volunteer' }),
+    },
+    {
+      label: 'Explore Map',
+      value: 'How does the map work?',
+      action: 'map',
+      route: '/community',
+    },
+  ];
+
+  const handleNavigate = (action) => {
+    const target = resolveRoute(action);
+    if (target) navigate(target);
+  };
+
+  return (
+    <AskRobin
+      quickActions={quickActions}
+      onAction={handleNavigate}
+      onNavigate={handleNavigate}
+    />
+  );
+}
 
 export default function App() {
   return (
@@ -115,6 +183,7 @@ export default function App() {
               </Routes>
             </main>
             <Footer />
+            <AskRobinShell />
           </div>
         </BrowserRouter>
       </ToastProvider>
