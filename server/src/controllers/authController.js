@@ -170,20 +170,23 @@ export async function updateVerificationStatus(req, res, next) {
       });
     }
 
-    const user = await User.findByIdAndUpdate(
-      req.params.id,
-      {
-        verificationStatus,
-        ...(verificationNotes !== undefined ? { verificationNotes } : {}),
-      },
-      { new: true }
-    );
-
-    if (!user) {
+    const target = await User.findById(req.params.id);
+    if (!target) {
       return res.status(404).json({ message: 'User not found.' });
     }
+    if (target.role === 'coordinator') {
+      return res.status(403).json({
+        message: 'Coordinator accounts cannot be modified via verification endpoint.',
+      });
+    }
 
-    return res.json({ user: user.toSafeJSON() });
+    target.verificationStatus = verificationStatus;
+    if (verificationNotes !== undefined) {
+      target.verificationNotes = String(verificationNotes).trim();
+    }
+    await target.save();
+
+    return res.json({ user: target.toSafeJSON() });
   } catch (err) {
     return next(err);
   }

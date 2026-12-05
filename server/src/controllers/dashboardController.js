@@ -40,8 +40,8 @@ export async function getDashboardStats(req, res, next) {
       User.countDocuments({ role: 'donor' }),
       CommunityArea.countDocuments({ isActive: true }),
       PickupTask.find({ status: 'delivered' })
+        .select('routeType pickupCity packetsDelivered deliveredAt')
         .populate('donation', 'foodName mealPackets pickupCity routeType')
-        .populate('assignedVolunteer', 'name')
         .sort({ deliveredAt: -1 })
         .limit(5),
     ]);

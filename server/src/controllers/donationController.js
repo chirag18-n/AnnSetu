@@ -112,7 +112,18 @@ export async function createDonation(req, res, next) {
       address: resolvedAddress,
     });
 
-    let foodImage = { url: foodImageUrl || '', publicId: '' };
+    let safeImageUrl = '';
+    if (foodImageUrl) {
+      const trimmedUrl = String(foodImageUrl).trim();
+      if (!/^https?:\/\//i.test(trimmedUrl)) {
+        return res.status(400).json({
+          message: 'Food image URL must start with http:// or https://.',
+        });
+      }
+      safeImageUrl = trimmedUrl;
+    }
+
+    let foodImage = { url: safeImageUrl, publicId: '' };
     if (req.file) {
       const uploaded = await persistUploadedImage(req.file);
       if (uploaded) foodImage = uploaded;
@@ -171,7 +182,16 @@ export async function createDonation(req, res, next) {
 export async function listDonations(req, res, next) {
   try {
     const { status, city, category, routeType, forNgo, activeOnly } = req.query;
+    if (req.user.role === 'volunteer') {
+      return res.status(403).json({
+        message: 'Volunteers should view pickup missions via /api/tasks/available or /api/tasks/mine.',
+      });
+    }
+
     const filter = {};
+    if (req.user.role === 'donor') {
+      filter.donor = req.user._id;
+    }
 
     if (status) {
       filter.status = { $in: status.split(',').map((s) => s.trim()) };
@@ -196,8 +216,8 @@ export async function listDonations(req, res, next) {
     }
 
     const donations = await Donation.find(filter)
-      .populate('donor', 'name organizationName donorType phone address city verificationStatus')
-      .populate('claimedByNgo', 'organizationName phone address city verificationStatus')
+      .populate('donor', 'name organizationName donorType address city verificationStatus')
+      .populate('claimedByNgo', 'organizationName address city verificationStatus')
       .populate('approvedCommunityArea', 'name city address landmark estimatedBeneficiaries priorityLevel')
       .populate('suggestedCommunityAreas.area', 'name city address estimatedBeneficiaries priorityLevel coordinates')
       .sort({ createdAt: -1 });
@@ -261,7 +281,30 @@ export async function getDonationById(req, res, next) {
       'name phone city verificationStatus'
     );
 
-    return res.json({ donation, pickupTask });
+    const isOwner = donation.donor?._id?.toString() === req.user._id.toString();
+    const isCoord = req.user.role === 'coordinator';
+    const isClaimingNgo = donation.claimedByNgo?._id?.toString() === req.user._id.toString();
+    const isAssignedVolunteer =
+      pickupTask?.assignedVolunteer?._id?.toString() === req.user._id.toString();
+
+    if (req.user.role === 'donor' && !isOwner) {
+      return res.status(403).json({ message: 'You can only view your own donations.' });
+    }
+    if (req.user.role === 'volunteer' && !isAssignedVolunteer) {
+      return res.status(403).json({
+        message: 'Volunteers can only view donations assigned to their pickup tasks.',
+      });
+    }
+
+    const obj = donation.toObject();
+    if (!isOwner && !isCoord && !isClaimingNgo && !isAssignedVolunteer && obj.donor) {
+      delete obj.donor.phone;
+      if (obj.donor.donorType === 'local_individual') {
+        delete obj.donor.address;
+      }
+    }
+
+    return res.json({ donation: obj, pickupTask });
   } catch (err) {
     return next(err);
   }
@@ -279,9 +322,9 @@ export async function getSuggestedDestinations(req, res, next) {
 
     const [ngos, areas] = await Promise.all([
       User.find({ role: 'ngo', _id: { $nin: declinedIds } }).select(
-        'organizationName address city phone coordinates verificationStatus'
+        'organizationName address city coordinates verificationStatus'
       ),
-      CommunityArea.find({ isActive: true }),
+      CommunityArea.find({ isActive: true }).select('-localPointOfContact.phone'),
     ]);
 
     const rankedNgos = ngos
@@ -560,6 +603,16 @@ export async function updateDonationStatus(req, res, next) {
     if (!allowedTransitions[donation.status]?.includes(status)) {
       return res.status(400).json({
         message: `Invalid donation status transition from ${donation.status} to ${status}.`,
+      });
+    }
+
+    if (
+      ['cancelled', 'expired'].includes(status) &&
+      req.user.role === 'donor' &&
+      ['collected', 'delivered'].includes(donation.status)
+    ) {
+      return res.status(400).json({
+        message: 'Donations that have already been collected or delivered cannot be cancelled.',
       });
     }
 
