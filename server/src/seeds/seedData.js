@@ -1,177 +1,209 @@
 import { fileURLToPath } from 'url';
-import { connectDB } from '../config/db.js';
+import bcrypt from 'bcryptjs';
+import { connectDB, disconnectDB } from '../config/db.js';
 import { env } from '../config/env.js';
 import { User } from '../models/User.js';
 import { CommunityArea } from '../models/CommunityArea.js';
 import { Donation } from '../models/Donation.js';
 import { PickupTask } from '../models/PickupTask.js';
 
-export async function seedDatabase() {
-  await Promise.all([
-    User.deleteMany({}),
-    CommunityArea.deleteMany({}),
-    Donation.deleteMany({}),
-    PickupTask.deleteMany({}),
-  ]);
+export const DEMO_PASSWORD = 'Password123!';
 
-  const users = await User.create([
+export async function seedDatabase() {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'Refusing to run demo seed script in production. Do not create default demo/privileged accounts in production.'
+    );
+  }
+
+  const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
+
+  const demoUserSpecs = [
     {
       role: 'donor',
-      name: 'Rajesh Malhotra',
-      organizationName: 'Saffron Courtyard Hotel & Banquets',
+      name: 'Rajesh Sharma (Demo)',
+      organizationName: 'Bhopal Heritage Spice Hotel (Demo)',
       donorType: 'restaurant_hotel',
-      email: 'donor@annsetu.org',
-      phone: '+91 98110 44210',
-      address: '14 Janpath Road, Connaught Place',
-      city: 'New Delhi',
-      coordinates: { type: 'Point', coordinates: [77.2195, 28.6289] },
-      passwordHash: 'Password123!',
-      verificationStatus: 'verified',
-      stats: { donationsCreated: 3, mealsRescued: 240, deliveriesCompleted: 0 },
+      email: 'donor1@annsetu.demo',
+      phone: '+91 90000 10001',
+      address: 'Plot 14, MP Nagar Zone II',
+      city: 'Bhopal',
+      coordinates: { type: 'Point', coordinates: [77.4344, 23.2332] },
+      verificationStatus: 'pending',
+      stats: { donationsCreated: 4, mealsRescued: 160, deliveriesCompleted: 0 },
     },
     {
       role: 'donor',
-      name: 'Meera Kapoor',
-      organizationName: 'Kapoor Grand Wedding Lawns',
+      name: 'Meera Joshi (Demo)',
+      organizationName: 'Lakeview Celebration Lawns (Demo)',
       donorType: 'wedding_event',
-      email: 'wedding@annsetu.org',
-      phone: '+91 98201 77880',
-      address: 'Plot 22, Chattarpur Mandir Road',
-      city: 'New Delhi',
-      coordinates: { type: 'Point', coordinates: [77.1855, 28.5067] },
-      passwordHash: 'Password123!',
-      verificationStatus: 'verified',
-      stats: { donationsCreated: 1, mealsRescued: 0, deliveriesCompleted: 0 },
-    },
-    {
-      role: 'ngo',
-      name: 'Ananya Verma',
-      organizationName: 'Asha Annadaan Foundation',
-      email: 'ngo@annsetu.org',
-      phone: '+91 98182 33091',
-      address: '42B Karol Bagh Institutional Area',
-      city: 'New Delhi',
-      coordinates: { type: 'Point', coordinates: [77.1902, 28.6518] },
-      passwordHash: 'Password123!',
-      verificationStatus: 'verified',
-      stats: { donationsCreated: 0, mealsRescued: 540, deliveriesCompleted: 11 },
-    },
-    {
-      role: 'ngo',
-      name: 'Vikram Singh',
-      organizationName: 'Seva Roti Bank',
-      email: 'seva@annsetu.org',
-      phone: '+91 98990 11234',
-      address: '18 Lajpat Nagar Phase II',
-      city: 'New Delhi',
-      coordinates: { type: 'Point', coordinates: [77.2433, 28.5677] },
-      passwordHash: 'Password123!',
+      email: 'donor2@annsetu.demo',
+      phone: '+91 90000 10002',
+      address: 'VIP Road, Kohefiza',
+      city: 'Bhopal',
+      coordinates: { type: 'Point', coordinates: [77.3865, 23.2599] },
       verificationStatus: 'pending',
-      stats: { donationsCreated: 0, mealsRescued: 180, deliveriesCompleted: 4 },
+      stats: { donationsCreated: 2, mealsRescued: 0, deliveriesCompleted: 0 },
+    },
+    {
+      role: 'ngo',
+      name: 'Ananya Kulkarni (Demo)',
+      organizationName: 'Bhopal Annakshetra Trust (Demo)',
+      email: 'ngo1@annsetu.demo',
+      phone: '+91 90000 20001',
+      address: 'Sector E-4, Arera Colony',
+      city: 'Bhopal',
+      coordinates: { type: 'Point', coordinates: [77.4312, 23.2156] },
+      verificationStatus: 'pending',
+      stats: { donationsCreated: 0, mealsRescued: 160, deliveriesCompleted: 1 },
+    },
+    {
+      role: 'ngo',
+      name: 'Vikram Patel (Demo)',
+      organizationName: 'Narmada Seva Rasoi (Demo)',
+      email: 'ngo2@annsetu.demo',
+      phone: '+91 90000 20002',
+      address: 'TT Nagar, New Market',
+      city: 'Bhopal',
+      coordinates: { type: 'Point', coordinates: [77.3991, 23.2367] },
+      verificationStatus: 'pending',
+      stats: { donationsCreated: 0, mealsRescued: 0, deliveriesCompleted: 0 },
     },
     {
       role: 'volunteer',
-      name: 'Arjun Nair',
-      email: 'volunteer@annsetu.org',
-      phone: '+91 97114 55602',
-      address: '89 Patel Nagar East',
-      city: 'New Delhi',
-      coordinates: { type: 'Point', coordinates: [77.1704, 28.6477] },
-      passwordHash: 'Password123!',
-      verificationStatus: 'verified',
-      stats: { donationsCreated: 0, mealsRescued: 320, deliveriesCompleted: 9 },
+      name: 'Aarav Tiwari (Demo)',
+      email: 'volunteer1@annsetu.demo',
+      phone: '+91 90000 30001',
+      address: 'Kolar Road, Sector A',
+      city: 'Bhopal',
+      coordinates: { type: 'Point', coordinates: [77.4198, 23.1924] },
+      verificationStatus: 'pending',
+      stats: { donationsCreated: 0, mealsRescued: 160, deliveriesCompleted: 1 },
+    },
+    {
+      role: 'volunteer',
+      name: 'Neha Verma (Demo)',
+      email: 'volunteer2@annsetu.demo',
+      phone: '+91 90000 30002',
+      address: 'Bairagarh Main Road',
+      city: 'Bhopal',
+      coordinates: { type: 'Point', coordinates: [77.3401, 23.2712] },
+      verificationStatus: 'pending',
+      stats: { donationsCreated: 0, mealsRescued: 0, deliveriesCompleted: 0 },
     },
     {
       role: 'coordinator',
-      name: 'Dr. Kavita Deshmukh',
-      organizationName: 'AnnSetu City Command',
-      email: 'coordinator@annsetu.org',
-      phone: '+91 98100 90001',
-      address: 'AnnSetu Civic Hub, Mandi House',
-      city: 'New Delhi',
-      coordinates: { type: 'Point', coordinates: [77.2341, 28.6258] },
-      passwordHash: 'Password123!',
-      verificationStatus: 'verified',
+      name: 'Dr. Kavita Deshmukh (Demo Coordinator)',
+      organizationName: 'AnnSetu Bhopal Civic Desk (Demo)',
+      email: 'coordinator@annsetu.demo',
+      phone: '+91 90000 40001',
+      address: 'Shamla Hills Civic Center',
+      city: 'Bhopal',
+      coordinates: { type: 'Point', coordinates: [77.3921, 23.2419] },
+      verificationStatus: 'pending',
+      stats: { donationsCreated: 0, mealsRescued: 0, deliveriesCompleted: 0 },
     },
-  ]);
+  ];
 
-  const [hotelDonor, weddingDonor, primaryNgo, , volunteer, coordinator] = users;
+  // Idempotent upsert for demo users
+  const users = [];
+  for (const spec of demoUserSpecs) {
+    const user = await User.findOneAndUpdate(
+      { email: spec.email },
+      { $set: { ...spec, passwordHash } },
+      { upsert: true, new: true, runValidators: true }
+    );
+    users.push(user);
+  }
 
-  const communityAreas = await CommunityArea.create([
+  const [donor1, donor2, ngo1, , volunteer1, , coordinator] = users;
+
+  // Idempotent upsert for 3 illustrative public community distribution areas in Bhopal
+  const communitySpecs = [
     {
-      name: 'Yamuna Pushta Night Shelter & Basti',
-      city: 'New Delhi',
-      address: 'Near Kashmere Gate ISBT Ring Road',
-      landmark: 'Opposite Yamuna Ghat Gate 3',
-      coordinates: { type: 'Point', coordinates: [77.2314, 28.6675] },
-      estimatedBeneficiaries: 220,
+      name: 'Habibganj Railway Station East Concourse (Illustrative)',
+      city: 'Bhopal',
+      address: 'Rani Kamalapati Station East Approach Road, Bhopal',
+      landmark: 'Public Passenger Concourse Gate 2',
+      coordinates: { type: 'Point', coordinates: [77.4389, 23.2295] },
+      estimatedBeneficiaries: 210,
       priorityLevel: 'high',
       preferredFoodTypes: ['cooked_meals', 'packaged_food'],
-      localPointOfContact: { name: 'Ramesh Pradhan', phone: '+91 98711 20304' },
-      totalMealsReceived: 480,
+      localPointOfContact: { name: 'Ramesh Pradhan (Demo Hub)', phone: '' },
+      totalMealsReceived: 210,
+      isActive: true,
     },
     {
-      name: 'Nizamuddin Station Daily Wage Hub',
-      city: 'New Delhi',
-      address: 'Sarai Kale Khan Transit Camp',
-      landmark: 'Outside Foot Overbridge East',
-      coordinates: { type: 'Point', coordinates: [77.2564, 28.5892] },
-      estimatedBeneficiaries: 160,
+      name: 'Nadra Bus Stand Public Shelter Hub (Illustrative)',
+      city: 'Bhopal',
+      address: 'Hamidia Road Public Transit Plaza, Bhopal',
+      landmark: 'North Bus Bay Canopy',
+      coordinates: { type: 'Point', coordinates: [77.4052, 23.2665] },
+      estimatedBeneficiaries: 175,
       priorityLevel: 'high',
       preferredFoodTypes: ['cooked_meals', 'bakery_dairy', 'fruits_vegetables'],
-      localPointOfContact: { name: 'Salma Begum', phone: '+91 98104 67891' },
-      totalMealsReceived: 310,
+      localPointOfContact: { name: 'Salma Begum (Demo Hub)', phone: '' },
+      totalMealsReceived: 140,
+      isActive: true,
     },
     {
-      name: 'AIIMS Attendant Care Shelter',
-      city: 'New Delhi',
-      address: 'Safdarjung Metro Gate 2 Rain Basera',
-      landmark: 'Adjacent to Trauma Centre Gate',
-      coordinates: { type: 'Point', coordinates: [77.2073, 28.5672] },
-      estimatedBeneficiaries: 185,
-      priorityLevel: 'medium',
-      preferredFoodTypes: ['cooked_meals', 'beverages', 'packaged_food'],
-      localPointOfContact: { name: 'Suresh Yadav', phone: '+91 99105 33219' },
-      totalMealsReceived: 295,
-    },
-    {
-      name: 'Okhla Phase II Labour Colony',
-      city: 'New Delhi',
-      address: 'Block C Community Grounds, Okhla',
-      landmark: 'Near ESI Dispensary',
-      coordinates: { type: 'Point', coordinates: [77.2741, 28.5355] },
-      estimatedBeneficiaries: 140,
+      name: 'Shahpura Lakefront Public Distribution Point (Illustrative)',
+      city: 'Bhopal',
+      address: 'Shahpura Sector B Public Park Gate, Bhopal',
+      landmark: 'Opposite Community Recreation Ground',
+      coordinates: { type: 'Point', coordinates: [77.4241, 23.2045] },
+      estimatedBeneficiaries: 130,
       priorityLevel: 'medium',
       preferredFoodTypes: ['cooked_meals', 'mixed_surplus'],
-      localPointOfContact: { name: 'Geeta Devi', phone: '+91 97188 45120' },
-      totalMealsReceived: 120,
+      localPointOfContact: { name: 'Suresh Yadav (Demo Hub)', phone: '' },
+      totalMealsReceived: 95,
+      isActive: true,
     },
-  ]);
+  ];
+
+  const communityAreas = [];
+  for (const spec of communitySpecs) {
+    const area = await CommunityArea.findOneAndUpdate(
+      { name: spec.name, city: spec.city },
+      { $set: spec },
+      { upsert: true, new: true, runValidators: true }
+    );
+    communityAreas.push(area);
+  }
+
+  // Clear previously seeded demo donations & tasks by demo donors so relative prep/expiry timestamps stay fresh and idempotent
+  const demoDonationIds = await Donation.find({ donor: { $in: [donor1._id, donor2._id] } }).distinct(
+    '_id'
+  );
+  if (demoDonationIds.length > 0) {
+    await PickupTask.deleteMany({ donation: { $in: demoDonationIds } });
+    await Donation.deleteMany({ _id: { $in: demoDonationIds } });
+  }
 
   const now = Date.now();
   const hours = (h) => new Date(now + h * 60 * 60 * 1000);
 
   const donations = await Donation.create([
     {
-      donor: hotelDonor._id,
-      foodName: 'Vegetable Biryani & Dal Tadka Trays',
+      donor: donor1._id,
+      foodName: 'Dal Bafla, Kadhi & Steamed Rice Trays (Demo)',
       description:
-        'Freshly prepared surplus banquet trays kept in insulated food-grade warmers. Zero contamination, untouched buffet reserve.',
+        'Freshly prepared surplus buffet trays kept in insulated warmers. Untouched commercial kitchen reserve.',
       category: 'cooked_meals',
-      quantity: 35,
+      quantity: 28,
       unit: 'kg',
-      mealPackets: 120,
+      mealPackets: 85,
       eventType: 'hotel_buffet',
-      preparationTime: hours(-1.5),
-      expiryTime: hours(5.5),
+      preparationTime: hours(-1),
+      expiryTime: hours(5),
       pickupLocation: {
-        address: '14 Janpath Road, Connaught Place',
-        landmark: 'Service Gate B near Banquets',
-        coordinates: { type: 'Point', coordinates: [77.2195, 28.6289] },
+        address: 'Plot 14, MP Nagar Zone II',
+        landmark: 'Service Gate B',
+        coordinates: { type: 'Point', coordinates: [77.4344, 23.2332] },
       },
-      pickupCity: 'New Delhi',
-      pickupInstructions: 'Call duty chef at service gate. Bring insulated boxes if possible.',
-      allergens: ['Dairy', 'Ghee'],
+      pickupCity: 'Bhopal',
+      pickupInstructions: 'Call duty manager at service entrance.',
+      allergens: ['Dairy', 'Gluten'],
       foodImage: {
         url: 'https://images.unsplash.com/photo-1589302168068-964664d93dc0?auto=format&fit=crop&w=900&q=80',
       },
@@ -180,224 +212,312 @@ export async function seedDatabase() {
       statusHistory: [
         {
           status: 'available',
-          actor: hotelDonor._id,
+          actor: donor1._id,
           actorRole: 'donor',
-          note: 'Listed 120 meal packets in New Delhi',
+          note: 'Demo donation listed in Bhopal',
           timestamp: hours(-0.5),
         },
       ],
     },
     {
-      donor: weddingDonor._id,
-      foodName: 'Paneer Curry, Tandoori Roti & Gulab Jamun',
+      donor: donor2._id,
+      foodName: 'Paneer Butter Masala & Tandoori Roti Packs (Demo)',
       description:
-        'Hygienically packed vegetarian wedding feast surplus packed in 150 individual biodegradable boxes.',
+        'Hygienically sealed vegetarian reception surplus packed in biodegradable boxes.',
       category: 'cooked_meals',
-      quantity: 48,
+      quantity: 42,
       unit: 'kg',
-      mealPackets: 150,
+      mealPackets: 140,
       eventType: 'wedding',
-      preparationTime: hours(-2),
-      expiryTime: hours(4.5),
+      preparationTime: hours(-1.5),
+      expiryTime: hours(6),
       pickupLocation: {
-        address: 'Plot 22, Chattarpur Mandir Road',
-        landmark: 'Royal Lawn Kitchen Exit',
-        coordinates: { type: 'Point', coordinates: [77.1855, 28.5067] },
+        address: 'VIP Road, Kohefiza',
+        landmark: 'Main Banquet Loading Dock',
+        coordinates: { type: 'Point', coordinates: [77.3865, 23.2599] },
       },
-      pickupCity: 'New Delhi',
-      pickupInstructions: 'Ask for catering supervisor Rajesh at Kitchen Exit 2.',
+      pickupCity: 'Bhopal',
+      pickupInstructions: 'Collect from Banquet Supervisor at Gate 1.',
       allergens: ['Dairy', 'Gluten', 'Cashews'],
       foodImage: {
         url: 'https://images.unsplash.com/photo-1585937421612-70a008356fbe?auto=format&fit=crop&w=900&q=80',
       },
       routeType: 'unassigned',
-      status: 'ngo_declined',
-      declinedByNgos: [
-        {
-          ngo: primaryNgo._id,
-          reason: 'Cold storage capacity reached for late-night shift',
-          declinedAt: hours(-0.3),
-        },
-      ],
-      suggestedCommunityAreas: [
-        { area: communityAreas[2]._id, distanceKm: 7.1 },
-        { area: communityAreas[3]._id, distanceKm: 9.2 },
-        { area: communityAreas[1]._id, distanceKm: 11.4 },
-      ],
+      status: 'available',
       statusHistory: [
         {
           status: 'available',
-          actor: weddingDonor._id,
+          actor: donor2._id,
           actorRole: 'donor',
-          note: 'Listed 150 meal packets from wedding event',
-          timestamp: hours(-1),
-        },
-        {
-          status: 'ngo_declined',
-          actor: primaryNgo._id,
-          actorRole: 'ngo',
-          note: 'Declined by Asha Annadaan Foundation; community zones suggested',
-          timestamp: hours(-0.3),
+          note: 'Demo wedding surplus listed in Bhopal',
+          timestamp: hours(-0.4),
         },
       ],
     },
     {
-      donor: hotelDonor._id,
-      foodName: 'Artisan Multigrain Bread & Muffin Assortment',
-      description:
-        'Same-day bakery surplus sealed in clean trays. Ready for immediate morning/evening distribution.',
+      donor: donor1._id,
+      foodName: 'Multigrain Sandwiches & Fruit Assortment (Demo)',
+      description: 'Same-day bakery and cold-counter surplus packed in clean sealed cartons.',
       category: 'bakery_dairy',
-      quantity: 22,
+      quantity: 18,
       unit: 'boxes',
-      mealPackets: 85,
+      mealPackets: 65,
       eventType: 'restaurant_daily',
-      preparationTime: hours(-3),
-      expiryTime: hours(12),
+      preparationTime: hours(-2),
+      expiryTime: hours(8),
       pickupLocation: {
-        address: '14 Janpath Road, Connaught Place',
-        landmark: 'Bakery Loading Bay',
-        coordinates: { type: 'Point', coordinates: [77.2195, 28.6289] },
+        address: 'Plot 14, MP Nagar Zone II',
+        landmark: 'Bakery Counter Bay',
+        coordinates: { type: 'Point', coordinates: [77.4344, 23.2332] },
       },
-      pickupCity: 'New Delhi',
-      pickupInstructions: 'Collect from bakery counter reception.',
+      pickupCity: 'Bhopal',
+      pickupInstructions: 'Ask for bakery supervisor.',
       allergens: ['Gluten', 'Dairy'],
       foodImage: {
         url: 'https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=900&q=80',
       },
       routeType: 'ngo_route',
       status: 'claimed_by_ngo',
-      claimedByNgo: primaryNgo._id,
+      claimedByNgo: ngo1._id,
       statusHistory: [
         {
           status: 'available',
-          actor: hotelDonor._id,
+          actor: donor1._id,
           actorRole: 'donor',
-          note: 'Listed 85 bakery meal packets',
-          timestamp: hours(-2),
+          note: 'Listed 65 meal packets',
+          timestamp: hours(-1.5),
         },
         {
           status: 'claimed_by_ngo',
-          actor: primaryNgo._id,
+          actor: ngo1._id,
           actorRole: 'ngo',
-          note: 'Claimed by Asha Annadaan Foundation',
-          timestamp: hours(-1),
+          note: 'Claimed by Bhopal Annakshetra Trust (Demo)',
+          timestamp: hours(-0.8),
         },
       ],
     },
     {
-      donor: hotelDonor._id,
-      foodName: 'Khichdi, Mixed Veg & Fruit Packets',
+      donor: donor2._id,
+      foodName: 'Wedding Pulao, Chole & Boondi Ladoo Kits (Demo)',
       description:
-        'Nutritious warm meal kits packed for community shelter distribution.',
-      category: 'packaged_food',
-      quantity: 60,
+        'Surplus event meal kits awaiting authorized Coordinator selection of an illustrative community area.',
+      category: 'cooked_meals',
+      quantity: 55,
       unit: 'kg',
-      mealPackets: 240,
-      eventType: 'corporate_event',
-      preparationTime: hours(-6),
-      expiryTime: hours(1),
+      mealPackets: 180,
+      eventType: 'wedding',
+      preparationTime: hours(-2),
+      expiryTime: hours(5.5),
       pickupLocation: {
-        address: '14 Janpath Road, Connaught Place',
-        landmark: 'Main Porch',
-        coordinates: { type: 'Point', coordinates: [77.2195, 28.6289] },
+        address: 'VIP Road, Kohefiza',
+        landmark: 'Kitchen Exit 2',
+        coordinates: { type: 'Point', coordinates: [77.3865, 23.2599] },
       },
-      pickupCity: 'New Delhi',
-      pickupInstructions: 'Delivered to Yamuna Pushta community shelter.',
-      allergens: [],
+      pickupCity: 'Bhopal',
+      pickupInstructions: 'Coordinator approval required before pickup.',
+      allergens: ['Dairy'],
       foodImage: {
         url: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=900&q=80',
       },
+      routeType: 'unassigned',
+      status: 'ngo_declined',
+      declinedByNgos: [
+        {
+          ngo: ngo1._id,
+          reason: 'Cold storage capacity reached for evening shift',
+          declinedAt: hours(-0.3),
+        },
+      ],
+      suggestedCommunityAreas: [
+        { area: communityAreas[1]._id, distanceKm: 2.04 },
+        { area: communityAreas[0]._id, distanceKm: 6.33 },
+        { area: communityAreas[2]._id, distanceKm: 7.26 },
+      ],
+      statusHistory: [
+        {
+          status: 'available',
+          actor: donor2._id,
+          actorRole: 'donor',
+          note: 'Listed 180 meal packets',
+          timestamp: hours(-1),
+        },
+        {
+          status: 'ngo_declined',
+          actor: ngo1._id,
+          actorRole: 'ngo',
+          note: 'NGO declined; illustrative Bhopal community areas suggested',
+          timestamp: hours(-0.3),
+        },
+      ],
+    },
+    {
+      donor: donor1._id,
+      foodName: 'Poha, Upma & Banana Breakfast Packets (Demo)',
+      description: 'Approved for Community Route distribution at Habibganj Railway Station Concourse.',
+      category: 'packaged_food',
+      quantity: 30,
+      unit: 'kg',
+      mealPackets: 95,
+      eventType: 'corporate_event',
+      preparationTime: hours(-1),
+      expiryTime: hours(4.5),
+      pickupLocation: {
+        address: 'Plot 14, MP Nagar Zone II',
+        landmark: 'Conference Wing Porch',
+        coordinates: { type: 'Point', coordinates: [77.4344, 23.2332] },
+      },
+      pickupCity: 'Bhopal',
+      pickupInstructions: 'Handover ready at main reception.',
+      allergens: ['Peanuts'],
+      foodImage: {
+        url: 'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=900&q=80',
+      },
       routeType: 'community_route',
-      status: 'delivered',
+      status: 'community_approved',
       approvedCommunityArea: communityAreas[0]._id,
       approvedByCoordinator: coordinator._id,
       statusHistory: [
         {
           status: 'available',
-          actor: hotelDonor._id,
+          actor: donor1._id,
           actorRole: 'donor',
-          note: 'Listed 240 meal packets',
-          timestamp: hours(-5.5),
-        },
-        {
-          status: 'ngo_declined',
-          actor: primaryNgo._id,
-          actorRole: 'ngo',
-          note: 'Escalated to Community Route',
-          timestamp: hours(-5),
+          note: 'Listed 95 meal packets',
+          timestamp: hours(-0.9),
         },
         {
           status: 'community_approved',
           actor: coordinator._id,
           actorRole: 'coordinator',
-          note: 'Approved for Yamuna Pushta Night Shelter & Basti',
-          timestamp: hours(-4.5),
+          note: 'Approved for Habibganj Railway Station East Concourse (Illustrative)',
+          timestamp: hours(-0.4),
+        },
+      ],
+    },
+    {
+      donor: donor1._id,
+      foodName: 'Khichdi & Seasonal Sabzi Meal Kits (Demo)',
+      description: 'Completed NGO-route distribution record used for dashboard statistics.',
+      category: 'cooked_meals',
+      quantity: 50,
+      unit: 'kg',
+      mealPackets: 160,
+      eventType: 'hotel_buffet',
+      preparationTime: hours(-5),
+      expiryTime: hours(2),
+      pickupLocation: {
+        address: 'Plot 14, MP Nagar Zone II',
+        landmark: 'Service Gate B',
+        coordinates: { type: 'Point', coordinates: [77.4344, 23.2332] },
+      },
+      pickupCity: 'Bhopal',
+      pickupInstructions: 'Completed delivery.',
+      allergens: [],
+      foodImage: {
+        url: 'https://images.unsplash.com/photo-1547592180-85f173990554?auto=format&fit=crop&w=900&q=80',
+      },
+      routeType: 'ngo_route',
+      status: 'delivered',
+      claimedByNgo: ngo1._id,
+      statusHistory: [
+        {
+          status: 'available',
+          actor: donor1._id,
+          actorRole: 'donor',
+          note: 'Listed 160 meal packets',
+          timestamp: hours(-4.8),
+        },
+        {
+          status: 'claimed_by_ngo',
+          actor: ngo1._id,
+          actorRole: 'ngo',
+          note: 'Claimed by Bhopal Annakshetra Trust (Demo)',
+          timestamp: hours(-4.2),
         },
         {
           status: 'delivered',
-          actor: volunteer._id,
+          actor: volunteer1._id,
           actorRole: 'volunteer',
-          note: 'Delivered all 240 packets with local point of contact',
-          timestamp: hours(-3),
+          note: 'Delivered 160 meal packets',
+          timestamp: hours(-2.5),
         },
       ],
     },
   ]);
 
-  await PickupTask.create([
+  const pickupTasks = await PickupTask.create([
     {
       donation: donations[2]._id,
       routeType: 'ngo_route',
       destinationType: 'ngo',
-      destinationNgo: primaryNgo._id,
+      destinationNgo: ngo1._id,
       pickupAddress: donations[2].pickupLocation.address,
-      pickupCity: 'New Delhi',
-      pickupCoordinates: [77.2195, 28.6289],
-      dropoffName: primaryNgo.organizationName,
-      dropoffAddress: primaryNgo.address,
-      dropoffCoordinates: [77.1902, 28.6518],
-      distanceKm: 3.8,
+      pickupCity: 'Bhopal',
+      pickupCoordinates: [77.4344, 23.2332],
+      dropoffName: ngo1.organizationName,
+      dropoffAddress: ngo1.address,
+      dropoffCoordinates: [77.4312, 23.2156],
+      distanceKm: 1.98,
       status: 'open',
     },
     {
-      donation: donations[3]._id,
+      donation: donations[4]._id,
       routeType: 'community_route',
       destinationType: 'community_area',
       destinationCommunityArea: communityAreas[0]._id,
-      pickupAddress: donations[3].pickupLocation.address,
-      pickupCity: 'New Delhi',
-      pickupCoordinates: [77.2195, 28.6289],
+      pickupAddress: donations[4].pickupLocation.address,
+      pickupCity: 'Bhopal',
+      pickupCoordinates: [77.4344, 23.2332],
       dropoffName: communityAreas[0].name,
       dropoffAddress: communityAreas[0].address,
-      dropoffCoordinates: [77.2314, 28.6675],
-      distanceKm: 4.5,
-      assignedVolunteer: volunteer._id,
+      dropoffCoordinates: [77.4389, 23.2295],
+      distanceKm: 0.62,
+      status: 'open',
+    },
+    {
+      donation: donations[5]._id,
+      routeType: 'ngo_route',
+      destinationType: 'ngo',
+      destinationNgo: ngo1._id,
+      pickupAddress: donations[5].pickupLocation.address,
+      pickupCity: 'Bhopal',
+      pickupCoordinates: [77.4344, 23.2332],
+      dropoffName: ngo1.organizationName,
+      dropoffAddress: ngo1.address,
+      dropoffCoordinates: [77.4312, 23.2156],
+      distanceKm: 1.98,
+      assignedVolunteer: volunteer1._id,
       status: 'delivered',
-      acceptedAt: hours(-4.2),
-      collectedAt: hours(-3.8),
-      deliveredAt: hours(-3),
-      deliveryNotes: 'Distributed smoothly to families near Gate 3.',
-      packetsDelivered: 240,
+      acceptedAt: hours(-3.9),
+      collectedAt: hours(-3.3),
+      deliveredAt: hours(-2.5),
+      deliveryNotes: 'Demo completed delivery handed to NGO kitchen team.',
+      packetsDelivered: 160,
     },
   ]);
 
-  return { users, communityAreas, donations };
+  return { users, communityAreas, donations, pickupTasks };
 }
 
-const isDirectRun =
-  process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+const isDirectRun = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 
 if (isDirectRun) {
+  if (process.env.NODE_ENV === 'production') {
+    console.error('Refusing to seed demo accounts in production.');
+    process.exit(1);
+  }
+
   connectDB(env.mongoUri)
-    .then(async () => {
+    .then(async ({ mode }) => {
       const result = await seedDatabase();
       console.log(
-        `Seeded ${result.users.length} users, ${result.communityAreas.length} community areas, and ${result.donations.length} donations.`
+        `Seeded Bhopal demo data (${mode}): ${result.users.length} users, ${result.communityAreas.length} community areas, ${result.donations.length} donations, ${result.pickupTasks.length} tasks.`
       );
+      await disconnectDB();
       process.exit(0);
     })
-    .catch((err) => {
-      console.error('Seed failed:', err);
+    .catch(async (err) => {
+      console.error('Seed failed:', err.message);
+      await disconnectDB().catch(() => {});
       process.exit(1);
     });
 }

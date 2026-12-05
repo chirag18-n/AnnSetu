@@ -7,12 +7,12 @@ import { getApiErrorMessage } from '../api/client';
 import { getDashboardPath } from '../components/Navbar';
 
 const DEMO_ACCOUNTS = [
-  { label: 'Donor (Hotel)', email: 'donor@annsetu.org', password: 'Password123!', badge: 'Donor' },
-  { label: 'Partner NGO', email: 'ngo@annsetu.org', password: 'Password123!', badge: 'NGO' },
-  { label: 'Volunteer', email: 'volunteer@annsetu.org', password: 'Password123!', badge: 'Volunteer' },
+  { label: 'Donor 1 (Hotel)', email: 'donor1@annsetu.demo', password: 'Password123!', badge: 'Donor' },
+  { label: 'NGO 1 (Bhopal)', email: 'ngo1@annsetu.demo', password: 'Password123!', badge: 'NGO' },
+  { label: 'Volunteer 1', email: 'volunteer1@annsetu.demo', password: 'Password123!', badge: 'Volunteer' },
   {
     label: 'Coordinator',
-    email: 'coordinator@annsetu.org',
+    email: 'coordinator@annsetu.demo',
     password: 'Password123!',
     badge: 'Coordinator',
   },

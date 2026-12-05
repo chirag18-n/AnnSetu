@@ -5,6 +5,7 @@
   "description": "AnnSetu - Community-powered surplus food redistribution platform",
   "scripts": {
     "dev:server": "npm --prefix server run dev",
+    "dev:memory": "npm --prefix server run dev:memory",
     "dev:client": "npm --prefix client run dev",
     "seed": "npm --prefix server run seed",
     "build:client": "npm --prefix client run build",
