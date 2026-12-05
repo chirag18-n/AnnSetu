@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import L from 'leaflet';
-import { MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet';
-import { Filter, MapPin, Search, X } from 'lucide-react';
-import { demoMapData } from './mapDemoData';
+import { CircleMarker, MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet';
+import { AlertCircle, Crosshair, Filter, Loader2, MapPin, Search, X } from 'lucide-react';
 
 function createPinIcon(color, label) {
   return L.divIcon({
@@ -26,16 +25,21 @@ const TYPE_META = {
   donor: { label: 'Food Pickups', color: '#2563EB', dot: 'bg-[#2563EB]' },
 };
 
-function toLatLng(coords) {
+export function toLatLng(coords) {
   if (!coords) return null;
+  // GeoJSON Point { type: 'Point', coordinates: [lng, lat] }
+  if (typeof coords === 'object' && !Array.isArray(coords) && Array.isArray(coords.coordinates)) {
+    return toLatLng(coords.coordinates);
+  }
   if (Array.isArray(coords) && coords.length >= 2) {
     const [a, b] = coords.map(Number);
     if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
-    // Heuristic: GeoJSON is [lng, lat]. If first value looks like lat (> 60 unlikely for lng in India demo but general), prefer [lat,lng] when obvious.
-    // For India demo data we use [lng,lat]. Also support explicit {lat,lng}.
-    // If abs(a) <= 90 and abs(b) > 90, treat as [lat,lng].
+    // Unambiguous: [lng,lat]
+    if (Math.abs(a) > 90 && Math.abs(b) <= 90) return [b, a];
+    // Unambiguous: [lat,lng]
     if (Math.abs(a) <= 90 && Math.abs(b) > 90) return [a, b];
-    return [b, a]; // [lng,lat] -> [lat,lng]
+    // Ambiguous (both within lat range): default to GeoJSON [lng,lat] per backend contract.
+    return [b, a];
   }
   if (typeof coords === 'object') {
     const lat = Number(coords.lat ?? coords.latitude);
@@ -55,6 +59,24 @@ function matchesQuery(item, query, fields) {
   return haystack.includes(query);
 }
 
+function haversineKm(a, b) {
+  if (!a || !b) return null;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(b[0] - a[0]);
+  const dLng = toRad(b[1] - a[1]);
+  const lat1 = toRad(a[0]);
+  const lat2 = toRad(b[0]);
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
+}
+
+function formatDistance(km) {
+  if (!Number.isFinite(km)) return null;
+  if (km < 1) return `${Math.round(km * 1000)} m`;
+  return `${km.toFixed(1)} km`;
+}
+
 function MapViewController({ center, zoom }) {
   const map = useMap();
   useEffect(() => {
@@ -68,7 +90,7 @@ function MapViewController({ center, zoom }) {
 function EmptyOverlay({ message }) {
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-4 z-[500] flex justify-center px-4">
-      <div className="pointer-events-auto rounded-xl border border-[#164B35]/15 bg-white/95 px-4 py-3 text-center text-sm text-stone-700 shadow-lg">
+      <div className="pointer-events-auto max-w-md rounded-xl border border-[#164B35]/15 bg-white/95 px-4 py-3 text-center text-sm text-stone-700 shadow-lg">
         {message}
       </div>
     </div>
@@ -79,22 +101,25 @@ function EmptyOverlay({ message }) {
  * CommunityMap - independent map component for AnnSetu.
  *
  * Props:
- * - ngos: array of NGO records
- * - communityAreas: array of community distribution area records
- * - donorPickups: array of donor pickup records (public pickup points only)
+ * - ngos: array
+ * - communities/communityAreas: array
+ * - donations/donorPickups: array (public pickup points only)
  * - center: [lat, lng]
  * - zoom: number
  * - height: CSS height
- * - showFilters: boolean
- * - showSearch: boolean
- * - title: string
- * - emptyMessage: string
- * - className: string
+ * - showFilters, showSearch: boolean
+ * - title, emptyMessage, className: string
+ * - loading: boolean
+ * - error: string | null
+ * - onSelectLocation: (payload) => void
+ * - enableUserLocation: boolean (shows "My location" button; uses browser permission when clicked)
  */
 export default function CommunityMap({
-  ngos = demoMapData.ngos,
-  communityAreas = demoMapData.communityAreas,
-  donorPickups = demoMapData.donorPickups,
+  ngos = [],
+  communities,
+  communityAreas,
+  donations,
+  donorPickups,
   center = [28.6139, 77.209],
   zoom = 11,
   height = '520px',
@@ -103,32 +128,37 @@ export default function CommunityMap({
   title = 'Community Redistribution Map',
   emptyMessage = 'No map locations to show yet. Locations will appear here when data is available.',
   className = '',
+  loading = false,
+  error = null,
+  onSelectLocation,
+  enableUserLocation = true,
 }) {
+  const communityItems = communities ?? communityAreas ?? [];
+  const donorItems = donations ?? donorPickups ?? [];
+
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState({ ngo: true, community: true, donor: true });
   const [activeCenter, setActiveCenter] = useState(center);
   const [activeZoom, setActiveZoom] = useState(zoom);
+  const [userLocation, setUserLocation] = useState(null); // [lat,lng]
+  const [locationStatus, setLocationStatus] = useState('idle'); // idle | loading | denied | unsupported | error
 
-  useEffect(() => {
-    setActiveCenter(center);
-  }, [center]);
-  useEffect(() => {
-    setActiveZoom(zoom);
-  }, [zoom]);
+  useEffect(() => { setActiveCenter(center); }, [center]);
+  useEffect(() => { setActiveZoom(zoom); }, [zoom]);
 
   const normalizedQuery = normalizeText(query);
 
   const filteredNgos = useMemo(
-    () => (ngos || []).filter((n) => matchesQuery(n, normalizedQuery, ['name', 'organizationName', 'address', 'locality', 'contact', 'availability'])),
+    () => (ngos || []).filter((n) => matchesQuery(n, normalizedQuery, ['name', 'organizationName', 'address', 'locality', 'contact', 'phone', 'availability'])),
     [ngos, normalizedQuery]
   );
   const filteredCommunities = useMemo(
-    () => (communityAreas || []).filter((a) => matchesQuery(a, normalizedQuery, ['name', 'areaName', 'locality', 'address', 'landmark'])),
-    [communityAreas, normalizedQuery]
+    () => (communityItems || []).filter((a) => matchesQuery(a, normalizedQuery, ['name', 'areaName', 'locality', 'address', 'landmark', 'distributionPoint'])),
+    [communityItems, normalizedQuery]
   );
   const filteredDonors = useMemo(
-    () => (donorPickups || []).filter((d) => matchesQuery(d, normalizedQuery, ['donorName', 'name', 'foodName', 'pickupLocation', 'address', 'quantity'])),
-    [donorPickups, normalizedQuery]
+    () => (donorItems || []).filter((d) => matchesQuery(d, normalizedQuery, ['donorName', 'name', 'organizationName', 'foodName', 'pickupLocation', 'address', 'quantity'])),
+    [donorItems, normalizedQuery]
   );
 
   const visible = {
@@ -137,26 +167,18 @@ export default function CommunityMap({
     donor: filters.donor ? filteredDonors : [],
   };
 
-  const counts = {
-    ngo: filteredNgos.length,
-    community: filteredCommunities.length,
-    donor: filteredDonors.length,
-  };
-
+  const counts = { ngo: filteredNgos.length, community: filteredCommunities.length, donor: filteredDonors.length };
   const totalVisible = visible.ngo.length + visible.community.length + visible.donor.length;
-  const hasAnyData = (ngos?.length || 0) + (communityAreas?.length || 0) + (donorPickups?.length || 0) > 0;
+  const hasAnyData = (ngos?.length || 0) + (communityItems?.length || 0) + (donorItems?.length || 0) > 0;
 
-  const toggleFilter = (key) => {
-    setFilters((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
+  const toggleFilter = (key) => setFilters((prev) => ({ ...prev, [key]: !prev[key] }));
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    // Move map to first matching visible result for a helpful search experience.
     const all = [
-      ...visible.ngo.map((n) => toLatLng(n.coordinates)),
-      ...visible.community.map((n) => toLatLng(n.coordinates)),
-      ...visible.donor.map((n) => toLatLng(n.coordinates)),
+      ...visible.ngo.map((n) => toLatLng(n.coordinates || n.pickupLocation?.coordinates || n.location?.coordinates)),
+      ...visible.community.map((n) => toLatLng(n.coordinates || n.location?.coordinates)),
+      ...visible.donor.map((n) => toLatLng(n.coordinates || n.pickupLocation?.coordinates || n.location?.coordinates)),
     ].filter(Boolean);
     if (all[0]) {
       setActiveCenter(all[0]);
@@ -168,6 +190,39 @@ export default function CommunityMap({
     setQuery('');
     setActiveCenter(center);
     setActiveZoom(zoom);
+  };
+
+  const requestUserLocation = () => {
+    if (!('geolocation' in navigator)) {
+      setLocationStatus('unsupported');
+      return;
+    }
+    setLocationStatus('loading');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const next = [pos.coords.latitude, pos.coords.longitude];
+        setUserLocation(next);
+        setActiveCenter(next);
+        setActiveZoom(13);
+        setLocationStatus('idle');
+      },
+      (err) => {
+        setLocationStatus(err?.code === 1 ? 'denied' : 'error');
+      },
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 120000 }
+    );
+  };
+
+  const distanceLabel = (coords) => {
+    const loc = toLatLng(coords);
+    if (!userLocation || !loc) return null;
+    return formatDistance(haversineKm(userLocation, loc));
+  };
+
+  const handleSelect = (type, item) => {
+    if (typeof onSelectLocation === 'function') {
+      onSelectLocation({ type, item, coordinates: toLatLng(item.coordinates || item.pickupLocation?.coordinates || item.location?.coordinates) });
+    }
   };
 
   return (
@@ -201,20 +256,12 @@ export default function CommunityMap({
                       className="w-full rounded-xl border border-[#164B35]/20 bg-white py-2.5 pl-9 pr-9 text-sm text-[#14261D] outline-none transition focus:border-[#164B35] focus:ring-2 focus:ring-[#E9A23B]/30"
                     />
                     {query && (
-                      <button
-                        type="button"
-                        onClick={clearSearch}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
-                        aria-label="Clear search"
-                      >
+                      <button type="button" onClick={clearSearch} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-stone-400 hover:bg-stone-100 hover:text-stone-700" aria-label="Clear search">
                         <X className="h-4 w-4" />
                       </button>
                     )}
                   </div>
-                  <button
-                    type="submit"
-                    className="rounded-xl bg-[#164B35] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1d5f43]"
-                  >
+                  <button type="submit" className="rounded-xl bg-[#164B35] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1d5f43]">
                     Search
                   </button>
                 </div>
@@ -238,25 +285,63 @@ export default function CommunityMap({
                       onClick={() => toggleFilter(key)}
                       aria-pressed={active}
                       className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
-                        active
-                          ? 'border-[#164B35]/20 bg-white text-[#164B35] shadow-sm'
-                          : 'border-transparent bg-stone-100 text-stone-500 hover:bg-stone-200'
+                        active ? 'border-[#164B35]/20 bg-white text-[#164B35] shadow-sm' : 'border-transparent bg-stone-100 text-stone-500 hover:bg-stone-200'
                       }`}
                     >
                       <span className={`h-2.5 w-2.5 rounded-full ${meta.dot} ${active ? '' : 'opacity-40'}`} />
                       <span>{meta.label}</span>
-                      <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${active ? 'bg-[#F5F1E6] text-[#164B35]' : 'bg-white text-stone-500'}`}>
-                        {counts[key]}
-                      </span>
+                      <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${active ? 'bg-[#F5F1E6] text-[#164B35]' : 'bg-white text-stone-500'}`}>{counts[key]}</span>
                     </button>
                   );
                 })}
               </div>
             </div>
           )}
+
+          <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-3 text-stone-600">
+              <span className="font-semibold text-stone-500">Legend:</span>
+              <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#164B35]" />NGO</span>
+              <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#E9A23B]" />Community area</span>
+              <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#2563EB]" />Food pickup</span>
+            </div>
+            {enableUserLocation && (
+              <button
+                type="button"
+                onClick={requestUserLocation}
+                className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-[#164B35]/20 bg-white px-2.5 py-1.5 font-semibold text-[#164B35] hover:bg-[#F5F1E6]"
+              >
+                {locationStatus === 'loading' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Crosshair className="h-3.5 w-3.5" />}
+                Use my location
+              </button>
+            )}
+            {locationStatus === 'denied' && <span className="text-amber-700">Location permission was denied.</span>}
+            {locationStatus === 'unsupported' && <span className="text-amber-700">Geolocation is not supported in this browser.</span>}
+            {locationStatus === 'error' && <span className="text-amber-700">Could not get your location.</span>}
+          </div>
         </div>
 
         <div className="relative" style={{ height }}>
+          {loading && (
+            <div className="absolute inset-0 z-[600] flex items-center justify-center bg-[#F5F1E6]/70">
+              <div className="flex items-center gap-3 rounded-xl bg-white px-4 py-3 text-sm font-medium text-[#164B35] shadow">
+                <Loader2 className="h-5 w-5 animate-spin" />
+                Loading map locations...
+              </div>
+            </div>
+          )}
+          {error && !loading && (
+            <div className="absolute inset-0 z-[600] flex items-center justify-center bg-[#F5F1E6]/80 px-4">
+              <div className="max-w-md rounded-xl border border-rose-200 bg-white px-4 py-4 text-center shadow">
+                <div className="mx-auto mb-2 flex h-9 w-9 items-center justify-center rounded-full bg-rose-50 text-rose-700">
+                  <AlertCircle className="h-5 w-5" />
+                </div>
+                <p className="text-sm font-semibold text-rose-800">Could not load map data</p>
+                <p className="mt-1 text-xs text-stone-600">{String(error)}</p>
+              </div>
+            </div>
+          )}
+
           <MapContainer center={activeCenter} zoom={activeZoom} className="h-full w-full" scrollWheelZoom>
             <MapViewController center={activeCenter} zoom={activeZoom} />
             <TileLayer
@@ -264,20 +349,29 @@ export default function CommunityMap({
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
             />
 
+            {userLocation && (
+              <CircleMarker center={userLocation} radius={8} pathOptions={{ color: '#164B35', fillColor: '#E9A23B', fillOpacity: 0.9, weight: 2 }}>
+                <Popup>
+                  <div className="text-xs text-stone-700">Your approximate location (browser-provided).</div>
+                </Popup>
+              </CircleMarker>
+            )}
+
             {visible.ngo.map((ngo, index) => {
-              const pos = toLatLng(ngo.coordinates);
+              const coords = ngo.coordinates || ngo.location?.coordinates;
+              const pos = toLatLng(coords);
               if (!pos) return null;
+              const dist = distanceLabel(coords);
               return (
-                <Marker key={ngo.id || ngo._id || `ngo-${index}`} position={pos} icon={ICONS.ngo}>
+                <Marker key={ngo.id || ngo._id || `ngo-${index}`} position={pos} icon={ICONS.ngo} eventHandlers={{ click: () => handleSelect('ngo', ngo) }}>
                   <Popup>
-                    <div className="min-w-[210px] space-y-1.5">
-                      <span className="inline-flex rounded-full bg-[#164B35]/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#164B35]">
-                        NGO
-                      </span>
+                    <div className="min-w-[220px] space-y-1.5">
+                      <span className="inline-flex rounded-full bg-[#164B35]/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#164B35]">NGO</span>
                       <p className="text-sm font-bold text-[#164B35]">{ngo.name || ngo.organizationName || 'NGO'}</p>
                       <p className="text-xs text-stone-600"><span className="font-semibold text-stone-700">Address:</span> {ngo.address || 'Not provided'}</p>
                       <p className="text-xs text-stone-600"><span className="font-semibold text-stone-700">Contact:</span> {ngo.contact || ngo.phone || 'Not provided'}</p>
                       <p className="text-xs text-stone-600"><span className="font-semibold text-stone-700">Availability:</span> {ngo.availability || 'Not provided'}</p>
+                      {dist && <p className="text-xs text-[#164B35]"><span className="font-semibold">Approx. distance:</span> {dist}</p>}
                     </div>
                   </Popup>
                 </Marker>
@@ -285,21 +379,22 @@ export default function CommunityMap({
             })}
 
             {visible.community.map((area, index) => {
-              const pos = toLatLng(area.coordinates);
+              const coords = area.coordinates || area.location?.coordinates;
+              const pos = toLatLng(coords);
               if (!pos) return null;
               const beneficiaries = area.estimatedBeneficiaries ?? area.beneficiaries;
+              const dist = distanceLabel(coords);
               return (
-                <Marker key={area.id || area._id || `community-${index}`} position={pos} icon={ICONS.community}>
+                <Marker key={area.id || area._id || `community-${index}`} position={pos} icon={ICONS.community} eventHandlers={{ click: () => handleSelect('community', area) }}>
                   <Popup>
-                    <div className="min-w-[220px] space-y-1.5">
-                      <span className="inline-flex rounded-full bg-[#E9A23B]/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#8a5608]">
-                        Community Area
-                      </span>
+                    <div className="min-w-[230px] space-y-1.5">
+                      <span className="inline-flex rounded-full bg-[#E9A23B]/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#8a5608]">Community Area</span>
                       <p className="text-sm font-bold text-[#164B35]">{area.name || area.areaName || 'Community Area'}</p>
                       <p className="text-xs text-stone-600"><span className="font-semibold text-stone-700">Locality:</span> {area.locality || area.address || 'Not provided'}</p>
                       <p className="text-xs text-stone-600"><span className="font-semibold text-stone-700">Estimated people served:</span> {beneficiaries ?? 'Not provided'}</p>
                       <p className="text-xs text-stone-600"><span className="font-semibold text-stone-700">Meal requirement:</span> {area.mealRequirement || 'Not provided'}</p>
                       <p className="text-xs text-stone-600"><span className="font-semibold text-stone-700">Public distribution point:</span> {area.landmark || area.distributionPoint || 'Not provided'}</p>
+                      {dist && <p className="text-xs text-[#164B35]"><span className="font-semibold">Approx. distance:</span> {dist}</p>}
                     </div>
                   </Popup>
                 </Marker>
@@ -307,19 +402,22 @@ export default function CommunityMap({
             })}
 
             {visible.donor.map((donor, index) => {
-              const pos = toLatLng(donor.coordinates);
+              const coords = donor.coordinates || donor.pickupLocation?.coordinates || donor.location?.coordinates;
+              const pos = toLatLng(coords);
               if (!pos) return null;
+              const dist = distanceLabel(coords);
+              const quantity = donor.quantity ?? (donor.mealPackets ? `${donor.mealPackets} meal packets` : null);
+              const pickupLocation = donor.pickupLocation?.address || donor.pickupLocation || donor.address || 'Not provided';
               return (
-                <Marker key={donor.id || donor._id || `donor-${index}`} position={pos} icon={ICONS.donor}>
+                <Marker key={donor.id || donor._id || `donor-${index}`} position={pos} icon={ICONS.donor} eventHandlers={{ click: () => handleSelect('donor', donor) }}>
                   <Popup>
-                    <div className="min-w-[210px] space-y-1.5">
-                      <span className="inline-flex rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-800">
-                        Food Pickup
-                      </span>
-                      <p className="text-sm font-bold text-[#164B35]">{donor.donorName || donor.name || 'Donor'}</p>
+                    <div className="min-w-[220px] space-y-1.5">
+                      <span className="inline-flex rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-800">Food Pickup</span>
+                      <p className="text-sm font-bold text-[#164B35]">{donor.donorName || donor.name || donor.organizationName || 'Donor'}</p>
                       <p className="text-xs text-stone-600"><span className="font-semibold text-stone-700">Food:</span> {donor.foodName || 'Not provided'}</p>
-                      <p className="text-xs text-stone-600"><span className="font-semibold text-stone-700">Quantity:</span> {donor.quantity || 'Not provided'}</p>
-                      <p className="text-xs text-stone-600"><span className="font-semibold text-stone-700">Pickup location:</span> {donor.pickupLocation || donor.address || 'Not provided'}</p>
+                      <p className="text-xs text-stone-600"><span className="font-semibold text-stone-700">Quantity:</span> {quantity || 'Not provided'}</p>
+                      <p className="text-xs text-stone-600"><span className="font-semibold text-stone-700">Pickup location:</span> {pickupLocation}</p>
+                      {dist && <p className="text-xs text-[#164B35]"><span className="font-semibold">Approx. distance:</span> {dist}</p>}
                     </div>
                   </Popup>
                 </Marker>
@@ -327,8 +425,8 @@ export default function CommunityMap({
             })}
           </MapContainer>
 
-          {!hasAnyData && <EmptyOverlay message={emptyMessage} />}
-          {hasAnyData && totalVisible === 0 && (
+          {!loading && !error && !hasAnyData && <EmptyOverlay message={emptyMessage} />}
+          {!loading && !error && hasAnyData && totalVisible === 0 && (
             <EmptyOverlay message="No locations match the current search/filter. Try clearing filters or searching a different locality." />
           )}
 
@@ -338,7 +436,7 @@ export default function CommunityMap({
         </div>
 
         <div className="border-t border-[#164B35]/10 bg-[#F5F1E6]/50 px-4 py-3 text-[11px] text-stone-600 sm:px-5">
-          <span className="font-semibold text-[#164B35]">Note:</span> Demo records are labeled for demonstration only. Connect real backend data before production use.
+          <span className="font-semibold text-[#164B35]">Note:</span> Map data is shown only from records provided by the application/backend. Demo records (if used) must be labeled as demonstration-only.
         </div>
       </div>
     </section>
