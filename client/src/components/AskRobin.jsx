@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bot, MessageCircle, Send, Trash2, X } from 'lucide-react';
 
 const DEFAULT_QUICK_ACTIONS = [
-  { label: 'Donate Food', value: 'How can I donate food?', action: 'donate' },
-  { label: 'Find NGOs', value: 'How can NGOs claim food?', action: 'ngos' },
-  { label: 'Become a Volunteer', value: 'How can I volunteer?', action: 'volunteer' },
-  { label: 'Explore Map', value: 'How does the map work?', action: 'map' },
+  { label: 'Donate Food', value: 'How can I donate surplus food?', action: 'donate' },
+  { label: 'Browse Donations', value: 'How do NGOs claim donations?', action: 'ngos' },
+  { label: 'Volunteer Tasks', value: 'How do volunteers pick up food?', action: 'volunteer' },
+  { label: 'Community Zones', value: 'How does community distribution work?', action: 'map' },
 ];
 
 const FAQ_ENTRIES = [
