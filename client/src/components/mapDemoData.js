@@ -1,10 +1,10 @@
 /**
- * Demo data for CommunityMap. Clearly labeled as demonstration-only.
- * Coordinates use [lng, lat] to match GeoJSON-style backend payloads.
- * Do NOT treat these as verified real-world locations.
+ * Illustrative demo data for CommunityMap / SuggestedDestinations.
+ * IMPORTANT: Demonstration-only. Do NOT present as verified live locations.
+ * Coordinates are [lng, lat] (GeoJSON order) to match backend-style payloads.
  */
 
-export const DEMO_MAP_CENTER = [28.6139, 77.209]; // [lat, lng] for map center prop convenience in docs; component accepts [lat,lng]
+export const demoMapCenter = [28.6139, 77.209]; // [lat, lng]
 
 export const demoNgos = [
   {
@@ -14,6 +14,7 @@ export const demoNgos = [
     contact: '+91 90000 10001',
     availability: 'Daily, 9:00 AM - 8:00 PM',
     coordinates: [77.209, 28.6315],
+    mealRequirement: 'Can serve ~120 meals/day',
   },
   {
     id: 'demo-ngo-2',
@@ -22,6 +23,7 @@ export const demoNgos = [
     contact: '+91 90000 10002',
     availability: 'Mon-Sat, 10:00 AM - 6:00 PM',
     coordinates: [77.2432, 28.5677],
+    mealRequirement: 'Can serve ~200 meals/day',
   },
   {
     id: 'demo-ngo-3',
@@ -30,6 +32,7 @@ export const demoNgos = [
     contact: '+91 90000 10003',
     availability: 'Daily, 8:00 AM - 9:00 PM',
     coordinates: [77.1905, 28.6512],
+    mealRequirement: 'Can serve ~150 meals/day',
   },
 ];
 
@@ -41,6 +44,7 @@ export const demoCommunityAreas = [
     estimatedBeneficiaries: 180,
     mealRequirement: 'Approx. 180 meals/day',
     landmark: 'Public distribution point near community hall',
+    availability: 'Evening distribution, 6:00 PM - 8:00 PM',
     coordinates: [77.276, 28.6239],
   },
   {
@@ -50,6 +54,7 @@ export const demoCommunityAreas = [
     estimatedBeneficiaries: 240,
     mealRequirement: 'Approx. 240 meals/day',
     landmark: 'Public distribution point near bus shelter',
+    availability: 'Daily, 5:30 PM - 8:30 PM',
     coordinates: [77.2599, 28.5889],
   },
 ];
