@@ -1,8 +1,18 @@
 # AnnSetu — *No Food Wasted. No One Forgotten.*
 
+> **Live Demo:** [https://annsetu-client.vercel.app/](https://annsetu-client.vercel.app/)
+> **Backend API:** [https://annsetu-4o0r.onrender.com/api/health](https://annsetu-4o0r.onrender.com/api/health)
+> **GitHub Repository:** [https://github.com/chirag18-n/AnnSetu](https://github.com/chirag18-n/AnnSetu)
+
 ## Project Overview
 
 **AnnSetu** is a community-powered surplus food redistribution platform connecting restaurants, hotels, wedding/event organizers, and local individuals with verified NGOs, volunteer runners, and underserved community distribution areas.
+
+## Live Deployment
+
+- **Frontend (Vercel):** [https://annsetu-client.vercel.app/](https://annsetu-client.vercel.app/)
+- **Backend API (Render):** [https://annsetu-4o0r.onrender.com](https://annsetu-4o0r.onrender.com) (`GET /api/health`)
+- **Database:** MongoDB Atlas (`2dsphere` GeoJSON cluster)
 
 ## Problem Statement
 
@@ -22,13 +32,13 @@ AnnSetu provides a coordinated dual-route food rescue workflow with strict safet
 - **Food Safety & Expiry Gates**: Captures preparation time, expiry time, quantity/unit, meal packets, pickup instructions, and allergens; blocks expired batches from claims, routing, and pickup.
 - **Interactive Community Map (`CommunityMap.jsx`)**: OpenStreetMap + React Leaflet map on `/community` displaying NGOs, community distribution areas, and public commercial pickup points via GeoJSON `2dsphere` APIs (`/api/locations/ngos`, `/api/locations/communities`, `/api/locations/nearby`).
 - **Ask Robin Assistant (`AskRobin.jsx`)**: Floating rule-based FAQ assistant mounted globally with auth-aware quick-action route navigation.
-- **Dual Database Mode**: Supports **MongoDB Atlas** (`MONGO_URI`) for persistent/production deployments and explicit development-only in-memory MongoDB (`USE_IN_MEMORY_DB=true`) for zero-install local demos.
+- **Dual Database Mode**: Uses **MongoDB Atlas** (`MONGO_URI`) for persistent/production deployments and explicit development-only in-memory MongoDB (`USE_IN_MEMORY_DB=true`) for zero-install local demos.
 
 ## Technology Stack
 
 - **Frontend**: React 18, Vite 7, Tailwind CSS 3, React Router 7, React Leaflet, Leaflet, Axios, Lucide React
 - **Backend**: Node.js, Express.js, Mongoose, JWT (`jsonwebtoken`), `bcryptjs`, Multer, Cloudinary (optional), Helmet, CORS
-- **Database**: MongoDB / MongoDB Atlas (`2dsphere` GeoJSON indexes) + `mongodb-memory-server` (dev/test only)
+- **Database**: MongoDB Atlas (`2dsphere` GeoJSON indexes) + `mongodb-memory-server` (dev/test only)
 - **Deployment**: Vercel (frontend), Render (backend), Docker / Docker Compose blueprints
 
 ## Local Setup Commands
@@ -54,19 +64,15 @@ npm run build:client
 npm run test:server
 ```
 
-### Seeded Bhopal Demo Accounts (Development Only — Password: `Password123!`)
+### Public Demo Accounts (Bhopal Demo — Password: `Password123!`)
 - **Donors**: `donor1@annsetu.demo`, `donor2@annsetu.demo`
 - **Partner NGOs**: `ngo1@annsetu.demo`, `ngo2@annsetu.demo`
 - **Volunteers**: `volunteer1@annsetu.demo`, `volunteer2@annsetu.demo`
-- **Coordinator**: `coordinator@annsetu.demo`
-
-## Deployment
-
-- **Cloud Deployment Status**: Prepared for **Render** (`render.yaml`, root `server/`, health check `/api/health`) and **Vercel** (`client/vercel.json`, root `client/`, env `VITE_API_URL`). MongoDB Atlas is configured and seeded; live Render/Vercel URLs require connecting the repository in the Render and Vercel dashboards (`vercel` and `render` CLIs are not installed on this host). See [DEPLOYMENT.md](DEPLOYMENT.md) for exact step-by-step setup instructions.
+*(Default privileged coordinator credentials are rotated/disabled on the public deployment and provisioned privately.)*
 
 ## Team D
 
-Built with purpose by **Team D** (*Hackathon Project 2026*):
+Built with love and purpose by **Team D** (*Hackathon Project 2026*):
 - **Piyush Gupta**
 - **Toshib Khan**
 - **Chirag Katariya**

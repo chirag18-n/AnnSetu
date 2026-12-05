@@ -27,7 +27,7 @@ export function createApp() {
 
   const configuredOrigins = env.clientUrl
     .split(',')
-    .map((s) => s.trim())
+    .map((s) => s.trim().replace(/\/+$/, ''))
     .filter(Boolean);
   const devOrigins = ['http://localhost:5173', 'http://127.0.0.1:5173'];
   const allowedOrigins = env.isProduction
@@ -38,7 +38,8 @@ export function createApp() {
     cors({
       origin: (origin, callback) => {
         if (!origin) return callback(null, true);
-        if (allowedOrigins.includes(origin)) {
+        const normalizedOrigin = origin.replace(/\/+$/, '');
+        if (allowedOrigins.includes(normalizedOrigin)) {
           return callback(null, true);
         }
         const err = new Error('Origin not allowed by CORS policy.');

@@ -41,14 +41,14 @@ npm run seed
 
 - Idempotent: safe to run repeatedly (upserts demo users & community areas and refreshes demo donations with valid relative preparation/expiry times).
 - Refuses to execute when `NODE_ENV=production` so default demo/privileged accounts are never created in production.
-- **Demo Credentials (Development Only — Password: `Password123!`):**
+- **Demo Credentials (Non-Privileged Public Demo — Password: `Password123!`):**
   - Donor 1 (Hotel): `donor1@annsetu.demo`
   - Donor 2 (Wedding Lawns): `donor2@annsetu.demo`
   - NGO 1: `ngo1@annsetu.demo`
   - NGO 2: `ngo2@annsetu.demo`
   - Volunteer 1: `volunteer1@annsetu.demo`
   - Volunteer 2: `volunteer2@annsetu.demo`
-  - Coordinator: `coordinator@annsetu.demo`
+  - Coordinator: Provisioned privately via `DEMO_COORDINATOR_PASSWORD` (default password disabled for public deployment)
 
 ---
 
