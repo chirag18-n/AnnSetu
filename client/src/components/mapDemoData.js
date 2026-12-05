@@ -1,0 +1,80 @@
+/**
+ * Demo data for CommunityMap. Clearly labeled as demonstration-only.
+ * Coordinates use [lng, lat] to match GeoJSON-style backend payloads.
+ * Do NOT treat these as verified real-world locations.
+ */
+
+export const DEMO_MAP_CENTER = [28.6139, 77.209]; // [lat, lng] for map center prop convenience in docs; component accepts [lat,lng]
+
+export const demoNgos = [
+  {
+    id: 'demo-ngo-1',
+    name: 'Roti Sewa Collective (Demo)',
+    address: 'Community Kitchen Hub, Connaught Place, New Delhi',
+    contact: '+91 90000 10001',
+    availability: 'Daily, 9:00 AM - 8:00 PM',
+    coordinates: [77.209, 28.6315],
+  },
+  {
+    id: 'demo-ngo-2',
+    name: 'Annapurna Outreach (Demo)',
+    address: 'Relief Center, Lajpat Nagar, New Delhi',
+    contact: '+91 90000 10002',
+    availability: 'Mon-Sat, 10:00 AM - 6:00 PM',
+    coordinates: [77.2432, 28.5677],
+  },
+  {
+    id: 'demo-ngo-3',
+    name: 'Seva Meals Network (Demo)',
+    address: 'Neighborhood Service Point, Karol Bagh, New Delhi',
+    contact: '+91 90000 10003',
+    availability: 'Daily, 8:00 AM - 9:00 PM',
+    coordinates: [77.1905, 28.6512],
+  },
+];
+
+export const demoCommunityAreas = [
+  {
+    id: 'demo-community-1',
+    name: 'Yamuna Bank Community Point (Demo)',
+    locality: 'Yamuna Bank, Delhi',
+    estimatedBeneficiaries: 180,
+    mealRequirement: 'Approx. 180 meals/day',
+    landmark: 'Public distribution point near community hall',
+    coordinates: [77.276, 28.6239],
+  },
+  {
+    id: 'demo-community-2',
+    name: 'Sarai Kale Khan Community Point (Demo)',
+    locality: 'Sarai Kale Khan, Delhi',
+    estimatedBeneficiaries: 240,
+    mealRequirement: 'Approx. 240 meals/day',
+    landmark: 'Public distribution point near bus shelter',
+    coordinates: [77.2599, 28.5889],
+  },
+];
+
+export const demoDonorPickups = [
+  {
+    id: 'demo-donor-1',
+    donorName: 'Spice Garden Restaurant (Demo)',
+    foodName: 'Cooked Rice & Dal',
+    quantity: '40 meal packets',
+    pickupLocation: 'Kitchen Gate, Rajiv Chowk, New Delhi',
+    coordinates: [77.2195, 28.6328],
+  },
+  {
+    id: 'demo-donor-2',
+    donorName: 'Celebration Banquet (Demo)',
+    foodName: 'Assorted Event Meals',
+    quantity: '75 meal packets',
+    pickupLocation: 'Service Entrance, Dwarka Sector 10, New Delhi',
+    coordinates: [77.058, 28.5843],
+  },
+];
+
+export const demoMapData = {
+  ngos: demoNgos,
+  communityAreas: demoCommunityAreas,
+  donorPickups: demoDonorPickups,
+};
